@@ -445,3 +445,76 @@ test_that("jatos_read_results explains incompatible column types and checks inpu
   all_missing <- suppressMessages(jatos_read_results(meta))
   expect_equal(nrow(all_missing), 0)
 })
+
+# The incremental chunk format (one {"_chunk", "rows_from", "rows_to",
+# "rows"} object per line) is refused until a reader for it exists.
+chunk_line <- function(n, from, to, rows) {
+  sprintf('{"_chunk":%d,"rows_from":%d,"rows_to":%d,"rows":%s}', n, from, to, rows)
+}
+
+test_that("a file in the incremental chunk format is refused, not misread", {
+  dir <- withr::local_tempdir()
+  overlap <- file.path(dir, "overlap.txt")
+  writeLines(c(
+    chunk_line(0, 0, 1, '[{"trial_index":0,"secret":"SECRET-A"},{"trial_index":1,"secret":"SECRET-B"}]'),
+    chunk_line(1, 1, 2, '[{"trial_index":1,"secret":"SECRET-B"},{"trial_index":2,"secret":"SECRET-C"}]')
+  ), overlap)
+  err <- expect_error(jatos_read_json(overlap), class = "jatosr_chunked_result")
+  expect_match(conditionMessage(err), "overlap.txt", fixed = TRUE)
+  expect_match(conditionMessage(err), "chunk", fixed = TRUE)
+  expect_no_match(conditionMessage(err), "SECRET")
+  expect_error(jatos_read_json(overlap, flatten = TRUE), class = "jatosr_chunked_result")
+
+  # one chunk object alone, and chunk keys in the other order
+  single <- file.path(dir, "single.txt")
+  writeLines('{"rows":[{"a":1}],"rows_to":1,"rows_from":0,"_chunk":0}', single)
+  expect_error(jatos_read_json(single), class = "jatosr_chunked_result")
+})
+
+test_that("a chunk line anywhere in a mixed file is refused", {
+  dir <- withr::local_tempdir()
+  chunk <- chunk_line(0, 0, 1, '[{"a":1}]')
+  first <- file.path(dir, "array-first.txt")
+  writeLines(c('[{"a":0}]', chunk), first)
+  expect_error(jatos_read_json(first), class = "jatosr_chunked_result")
+  later <- file.path(dir, "chunk-later.txt")
+  writeLines(c('[{"a":0}]', '{"a":5}', chunk), later)
+  expect_error(jatos_read_json(later), class = "jatosr_chunked_result")
+})
+
+test_that("objects that merely look similar are still read", {
+  dir <- withr::local_tempdir()
+  # one of the two keys, and the key inside a trial rather than at top level
+  partial <- file.path(dir, "partial.txt")
+  writeLines(c('{"_chunk":1,"a":1}', '{"a":2}'), partial)
+  expect_equal(jatos_read_json(partial)$a, c(1L, 2L))
+  nested <- file.path(dir, "nested.txt")
+  writeLines('[{"_chunk":1,"rows_from":0,"a":1}]', nested)
+  expect_equal(jatos_read_json(nested)$a, 1L)
+})
+
+test_that("a plain array file is read exactly as before", {
+  path <- write_text('[{"trial_index":0,"rt":300},{"trial_index":1,"rt":420}]')
+  expect_identical(
+    jatos_read_json(path),
+    tibble::tibble(trial_index = 0:1, rt = c(300L, 420L))
+  )
+})
+
+test_that("on_error = 'skip' skips a chunked file through jatosr_files_skipped", {
+  meta <- meta_with_files(list(
+    "7001" = '[{"trial_index":0,"rt":300}]',
+    "7003" = paste0(chunk_line(0, 0, 1, '[{"trial_index":0,"rt":111}]'), "\n"),
+    "7006" = '[{"trial_index":0,"rt":8800}]'
+  ))
+  expect_error(suppressMessages(jatos_read_results(meta)), class = "jatosr_chunked_result")
+  cnd <- expect_warning(
+    suppressMessages(trials <- jatos_read_results(meta, on_error = "skip")),
+    class = "jatosr_files_skipped"
+  )
+  expect_equal(cnd$files, meta$file[meta$component_result_id == 7003L])
+  expect_match(conditionMessage(cnd), "incremental chunk format")
+  expect_match(conditionMessage(cnd), "comp-result_7003")
+  expect_no_match(conditionMessage(cnd), "111")
+  expect_equal(trials$component_result_id, c(7001L, 7006L))
+})
