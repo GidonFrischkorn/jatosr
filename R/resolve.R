@@ -80,7 +80,8 @@ jatos_host <- function(profile = default_profile(),
 # default argument of most exported functions, so it runs on nearly every
 # call, and store-before-cache would mean a keychain read per API call. The
 # price is a token rotated in the credential store mid-session; the 401 hint
-# in R/request.R says to restart R, and both setters clear the cache.
+# in R/request.R points to jatos_forget_credentials(), and both setters clear
+# the cache.
 #
 # The environment variable stays above both. It is the CI, container and HPC
 # path, where the platform injects the secret and there is no store at all.
@@ -89,13 +90,22 @@ jatos_host <- function(profile = default_profile(),
 # connection built from a cached credential store read should say "from the
 # credential store", which is the true answer and a stable one; "from the
 # cache" would make an implementation detail into the thing a user reads.
-token_cache_get <- function(profile) {
-  the$token_cache[[tolower(profile)]]
+#
+# Keyed by profile and by host: the cache is a list per profile holding one
+# entry per host, so a token read for one server is not handed to a
+# connection to another without the profile being looked at again. `host`
+# is the normalised host of the connection; NULL (the resolver called with
+# no host) is its own slot, "(none)".
+token_cache_get <- function(profile, host = NULL) {
+  the$token_cache[[tolower(profile)]][[host %||% "(none)"]]
 }
 
-token_cache_set <- function(profile, secret, source) {
+token_cache_set <- function(profile, secret, source, host = NULL) {
   entry <- list(secret = secret, source = source)
-  the$token_cache[[tolower(profile)]] <- entry
+  profile <- tolower(profile)
+  hosts <- the$token_cache[[profile]] %||% list()
+  hosts[[host %||% "(none)"]] <- entry
+  the$token_cache[[profile]] <- hosts
   invisible(entry)
 }
 
@@ -121,12 +131,19 @@ token_cache_set <- function(profile, secret, source) {
 conn_token_peek <- function(conn) {
   explicit <- the$conn_tokens[[conn$id]]
   from_env <- Sys.getenv(credential_var("TOKEN", conn$profile), unset = "")
-  cached <- token_cache_get(conn$profile)
-  pinned <- switch(conn$auth_from %||% "",
+  cached <- token_cache_get(conn$profile, host = conn$host)
+  label <- conn$auth_from %||% ""
+  # A connection labelled "keyring" or "prompt" sends the token of that
+  # source or none: the environment variable is not a fallback for it, or a
+  # variable set after the connection was built (or a cache emptied by
+  # jatos_forget_credentials()) would put another token on the wire than the
+  # one its print names.
+  if (label %in% c("keyring", "prompt")) {
+    return(cached$secret)
+  }
+  pinned <- switch(label,
     argument = explicit,
     env = if (nzchar(from_env)) new_secret(from_env),
-    keyring = ,
-    prompt = cached$secret,
     NULL
   )
   if (!is.null(pinned)) {
@@ -147,12 +164,47 @@ conn_token_peek <- function(conn) {
 # The token a request will use. Never prompts: a request is not the place to
 # ask a question, and a connection built in this session has already put its
 # token within reach of conn_token_peek().
+#
+# When the session has forgotten it (jatos_forget_credentials(), or a
+# connection read back from an rds), the token is fetched again from the
+# source the connection is labelled with: the credential store for
+# "keyring", which is aborted on when it holds nothing; for "prompt" there is
+# nothing to fetch it from and the request is refused with
+# `jatosr_no_token`, so a connection is built again to be asked again. A
+# token that is fetched again from the store is sent to `conn$host` without
+# jatos_connection() having looked at the pair, so the host check runs here
+# too.
 conn_token <- function(conn, call = rlang::caller_env()) {
   peeked <- conn_token_peek(conn)
   if (!is.null(peeked)) {
     return(peeked)
   }
-  resolve_token(conn$profile, prompt = FALSE, call = call)$secret
+  label <- conn$auth_from %||% ""
+  profile <- tolower(conn$profile)
+  if (identical(label, "keyring")) {
+    status <- keyring_status()
+    entry <- if (status$usable) keyring_has(profile, status = status)
+    if (is.null(entry)) {
+      abort_no_token(profile, credential_var("TOKEN", profile), status, call = call)
+    }
+    secret <- keyring_token(entry, call = call)
+    token_cache_set(profile, secret, "keyring", host = conn$host)
+    warn_host_mismatch(profile, conn$host, "keyring", origin = "connection", call = call)
+    return(secret)
+  }
+  if (identical(label, "prompt")) {
+    cli::cli_abort(
+      c(
+        "The token typed for profile {.val {profile}} is no longer held by this session.",
+        "i" = "It was forgotten by {.fn jatos_forget_credentials}, or this connection was read back from a file. Run {.fn jatos_connection} again to be asked."
+      ),
+      call = call,
+      class = "jatosr_no_token"
+    )
+  }
+  resolved <- resolve_token(conn$profile, host = conn$host, prompt = FALSE, call = call)
+  warn_host_mismatch(profile, conn$host, resolved$source, origin = "connection", call = call)
+  resolved$secret
 }
 
 token_cache_clear <- function(profile = NULL) {
@@ -169,6 +221,7 @@ token_cache_clear <- function(profile = NULL) {
 resolve_token <- function(profile = default_profile(),
                           token = NULL,
                           prompt = rlang::is_interactive(),
+                          host = NULL,
                           call = rlang::caller_env()) {
   profile <- tolower(profile)
 
@@ -188,7 +241,7 @@ resolve_token <- function(profile = default_profile(),
     return(list(secret = new_secret(from_env, call = call), source = "env"))
   }
 
-  cached <- token_cache_get(profile)
+  cached <- token_cache_get(profile, host = host)
   if (!is.null(cached)) {
     return(cached)
   }
@@ -197,7 +250,7 @@ resolve_token <- function(profile = default_profile(),
   entry <- if (status$usable) keyring_has(profile, status = status)
   if (!is.null(entry)) {
     secret <- keyring_token(entry, call = call)
-    return(token_cache_set(profile, secret, "keyring"))
+    return(token_cache_set(profile, secret, "keyring", host = host))
   }
 
   if (prompt && rlang::is_interactive()) {
@@ -205,7 +258,7 @@ resolve_token <- function(profile = default_profile(),
     check_string(entered, arg = "token", call = call)
     # warn_if_unusual_token() belongs to the callers, which all warn once on
     # whatever they resolved; warning here as well would double it.
-    return(token_cache_set(profile, new_secret(entered, call = call), "prompt"))
+    return(token_cache_set(profile, new_secret(entered, call = call), "prompt", host = host))
   }
 
   abort_no_token(profile, env_var, status, call = call)

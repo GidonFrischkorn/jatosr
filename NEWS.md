@@ -19,6 +19,38 @@ smartr package by Chenyu Li.
   serialised, cached by knitr or stored by targets without writing a secret to
   disk, and no print, message or error can show one. This relies on `httr2`
   1.2.0 or later, which no longer serialises a redacted header.
+* `jatos_forget_credentials()` drops what the session remembers about a
+  profile (or all of them): the cached token, the remembered token expiry
+  (with the record that the expiry warning was shown) and the record that the
+  host warning was shown. A token rotated outside R no longer needs a
+  restart; the 401 hint points to it. The credential store, the profile
+  configuration and environment variables are not touched. A connection
+  labelled with the credential store fetches its token from there again; one
+  whose token was typed at a prompt fails with `jatosr_no_token` until
+  `jatos_connection()` is called again, and never falls back to
+  `JATOS_TOKEN`.
+* The session token cache is keyed by profile and host, and a token from the
+  credential store that is about to go to a host other than the one recorded
+  for its profile (through `JATOS_HOST`, `host =`, or a connection object
+  that is resolved again at its next request) warns once per profile and
+  host. It is a warning only: the token is still sent. A token from
+  `JATOS_TOKEN` or `token =` is not checked.
+* Two R sessions writing `profiles.json` at the same time no longer lose one
+  of the two changes: the read-modify-write takes a lock, a stale one is
+  broken, a lock is removed only by the session that took it, and a writer
+  that cannot get it gives up with an error.
+* The project `.Renviron` named by `jatos_credentials_sitrep()` and
+  `jatos_remove_credentials()` is looked up in the directory R was started in
+  rather than the current working directory.
+* A host with a username or password (`https://user:pw@host`) is refused with
+  class `jatosr_bad_argument`, and never printed, in any spelling of the
+  scheme and in the listings, the credentials report and its `.Renviron` lines; so is a
+  host that curl would read differently from how it is written. The
+  plain-`http://` warning
+  compares the parsed hostname, so `http://localhost.example.org` warns and
+  `http://[::1]` does not. Error text from a server is scrubbed of
+  `Bearer` values that look like a credential and of the `jap_` prefix in
+  any case.
 * `jatos_credentials_sitrep()` reports which of the three places each profile's
   host and token would be taken from, without printing a token, and names an
   `.Renviron` file whose variables take precedence over the credential store.

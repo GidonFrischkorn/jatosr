@@ -164,3 +164,35 @@ test_that("redact_url drops the query string", {
   expect_equal(redact_url("https://x.example/a?b=1&c=2"), "https://x.example/a?...")
   expect_equal(redact_url("https://x.example/a"), "https://x.example/a")
 })
+
+test_that("scrub_secrets also redacts bearer values and the upper-case prefix", {
+  # token-shaped, whoever's it is: the server's text is not the package's
+  expect_equal(
+    scrub_secrets("Authorization: Bearer abc.def.ghi rejected"),
+    "Authorization: <token redacted> rejected"
+  )
+  expect_equal(scrub_secrets("bearer  xyz-123_=+/ done"), "<token redacted> done")
+  out <- scrub_secrets(paste("bad", fake_tokens[["upper"]], "and", fake_tokens[["foreign"]]))
+  expect_equal(out, "bad <token redacted> and <token redacted>")
+  expect_no_token(out)
+  # ordinary prose is left alone, including the words servers put after "Bearer"
+  expect_equal(scrub_secrets("The bearer of this study"), "The bearer of this study")
+  expect_equal(scrub_secrets("Bearer authentication is required"), "Bearer authentication is required")
+  expect_equal(scrub_secrets("Invalid bearer credentials"), "Invalid bearer credentials")
+  # with a colon, and a value that holds a digit, or is long, or looks like a JWT
+  expect_equal(scrub_secrets("Bearer: abcdefgh1234"), "<token redacted>")
+  expect_equal(scrub_secrets("Authorization: Bearer abcdefghijklmnopqrstuvwxyz"), "Authorization: <token redacted>")
+})
+
+test_that("the 401 hint names the way to refresh a rotated token, not a restart", {
+  local_fake_credentials(profile = "lab_admin", host = fake_host)
+  local_jatos_mock("GET .*/admin/token$" = httr2::response(status_code = 401))
+  err <- expect_error(jatos_token_info(jatos_connection("lab_admin")), class = "httr2_http_401")
+  msg <- conditionMessage(err)
+  expect_match(msg, "jatos_forget_credentials(", fixed = TRUE)
+  expect_match(msg, "lab_admin", fixed = TRUE)
+  expect_match(msg, "jatos_set_credentials()", fixed = TRUE)
+  expect_false(grepl("restart R", msg, fixed = TRUE))
+  expect_false(grepl("{.fn", msg, fixed = TRUE))
+  expect_no_token(msg)
+})

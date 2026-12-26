@@ -111,7 +111,7 @@ jatos_error_body <- function(resp, conn = NULL, hint = NULL) {
   }
   message <- server_message(resp, conn)
   reason <- if (!is.null(message)) c("x" = paste0("Server message: ", message))
-  c(reason, status_hint(resp, message, hint), profile_bullet(conn))
+  c(reason, status_hint(resp, message, hint, conn), profile_bullet(conn))
 }
 
 # The server's own sentence, whether it arrives as JSON or as text, scrubbed
@@ -178,7 +178,22 @@ scrub_secrets <- function(text, conn = NULL) {
       text <- gsub(token, "<token redacted>", text, fixed = TRUE)
     }
   }
-  gsub("jap_[A-Za-z0-9_-]+", "<token redacted>", text)
+  # Whoever's token it is, and however the server spelled it: the prefix in
+  # any case, and what follows the word "Bearer" (after a space or a colon)
+  # when it is made of the characters RFC 6750 allows in a credential and
+  # looks like one: it holds a digit, or is 20 characters or longer, or has
+  # a separator (. _ ~ + / =) between two alphanumerics, as a JWT or a base64
+  # value has. A sentence such as "Bearer authentication is required" has
+  # none of these and is left alone.
+  chars <- "[A-Za-z0-9._~+/=-]"
+  looks_like_value <- sprintf(
+    "(?=%s*[0-9]|%s{20}|[A-Za-z0-9]+[._~+/=]+[A-Za-z0-9])", chars, chars
+  )
+  text <- gsub(
+    sprintf("(?i)\\bbearer[:[:space:]][[:space:]]*%s%s+", looks_like_value, chars),
+    "<token redacted>", text, perl = TRUE
+  )
+  gsub("(?i)jap_[A-Za-z0-9_-]+", "<token redacted>", text, perl = TRUE)
 }
 
 # The static hint for a status code. A 404 is two different failures that
@@ -187,7 +202,7 @@ scrub_secrets <- function(text, conn = NULL) {
 # first to "check the id" sent a user hunting for a correct id, so the two
 # are separated here, and where the server named the problem itself no
 # generic hint is added on top.
-status_hint <- function(resp, message = NULL, hint = NULL) {
+status_hint <- function(resp, message = NULL, hint = NULL, conn = NULL) {
   status <- as.character(httr2::resp_status(resp))
   if (identical(status, "404")) {
     if (is.null(message)) {
@@ -211,7 +226,7 @@ status_hint <- function(resp, message = NULL, hint = NULL) {
       # in memory, so one rotated in Keychain Access or seahorse since this
       # session started is not the one being sent.
       "i" = cli::format_inline(
-        "If you changed the token in the credential store since this session started, restart R."
+        "If you stored a new token since this session started, run {.fn jatos_forget_credentials} ({.code {forget_call(conn)}}) so that it is read again; {.fn jatos_set_credentials} stores one."
       )
     ),
     "403" = c("i" = "The token is valid but not allowed to access this resource."),
@@ -229,4 +244,14 @@ profile_bullet <- function(conn) {
     return(NULL)
   }
   c("i" = cli::format_inline("Profile {.val {conn$profile}} on {.url {conn$host}}."))
+}
+
+# The call that makes this session read a profile's token again, spelled for
+# the profile of the connection that was rejected.
+forget_call <- function(conn = NULL) {
+  profile <- conn$profile
+  if (is.null(profile) || identical(profile, "default")) {
+    return("jatos_forget_credentials()")
+  }
+  sprintf('jatos_forget_credentials("%s")', profile)
 }

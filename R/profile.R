@@ -31,11 +31,14 @@ check_profile <- function(profile,
                           arg = rlang::caller_arg(profile),
                           call = rlang::caller_env()) {
   profile <- or_default_profile(profile)
+  # `arg` is the text the user typed for the argument, a literal included
+  arg <- strip_userinfo(arg)
   check_string(profile, arg = arg, call = call)
   if (grepl("^https?://", profile)) {
     cli::cli_abort(
       c(
-        "{.arg {arg}} looks like a URL: {.val {profile}}.",
+        # not echoed: a URL passed here may carry a password
+        "{.arg {arg}} looks like a URL, not a profile name.",
         "i" = "Pass the server as {.code host = } and use {.arg {arg}} for a name listed by {.fn jatos_list_profiles}."
       ),
       call = call,
@@ -43,9 +46,10 @@ check_profile <- function(profile,
     )
   }
   if (!grepl(profile_pattern, profile)) {
+    shown <- strip_userinfo(profile)
     cli::cli_abort(
       c(
-        "{.arg {arg}} must start with a letter and contain only letters, digits and underscores, got {.val {profile}}.",
+        "{.arg {arg}} must start with a letter and contain only letters, digits and underscores, got {.val {shown}}.",
         "i" = "The name becomes part of an environment variable name, {.envvar JATOS_TOKEN_<PROFILE>}."
       ),
       call = call,
@@ -154,6 +158,8 @@ list_profiles <- function(status) {
     }
     config[[name]]$host %||% NA_character_
   })
+  # a hand-edited file may hold user:password@host; it is never shown
+  hosts <- strip_userinfo(hosts)
   in_env <- purrr::map_lgl(profiles, env_token)
   in_store <- profiles %in% stored
   # Assigned, not ifelse()d: ifelse() on zero rows returns logical(0), and

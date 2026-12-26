@@ -188,7 +188,7 @@ test_that("a token echoed by the server is scrubbed out of the message", {
     "Invalid api token: <token redacted>"
   )
   # and a token without the jap_ prefix is scrubbed through the connection
-  conn <- new_connection(fake_host, profile = "plain", token = fake_tokens[["plain"]])
+  conn <- new_connection(fake_host, profile = "plain", token = fake_tokens[["plain"]], auth_from = "argument")
   expect_equal(
     scrub_secrets(paste("rejected:", fake_tokens[["plain"]]), conn),
     "rejected: <token redacted>"

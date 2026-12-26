@@ -20,6 +20,7 @@ cache.
 \itemize{
 \item Credentials and connection: \code{\link[=jatos_connection]{jatos_connection()}},
 \code{\link[=jatos_set_credentials]{jatos_set_credentials()}}, \code{\link[=jatos_remove_credentials]{jatos_remove_credentials()}},
+\code{\link[=jatos_forget_credentials]{jatos_forget_credentials()}},
 \code{\link[=jatos_has_credentials]{jatos_has_credentials()}}, \code{\link[=jatos_list_profiles]{jatos_list_profiles()}},
 \code{\link[=jatos_credentials_sitrep]{jatos_credentials_sitrep()}}, \code{\link[=jatos_token_info]{jatos_token_info()}}.
 \item Study structure: \code{\link[=jatos_studies]{jatos_studies()}}, \code{\link[=jatos_study]{jatos_study()}},

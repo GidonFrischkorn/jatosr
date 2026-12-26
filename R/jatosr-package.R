@@ -12,6 +12,7 @@
 #' @section Function families:
 #' * Credentials and connection: [jatos_connection()],
 #'   [jatos_set_credentials()], [jatos_remove_credentials()],
+#'   [jatos_forget_credentials()],
 #'   [jatos_has_credentials()], [jatos_list_profiles()],
 #'   [jatos_credentials_sitrep()], [jatos_token_info()].
 #' * Study structure: [jatos_studies()], [jatos_study()],
@@ -80,6 +81,10 @@
 #'
 #' @keywords internal
 "_PACKAGE"
+
+.onLoad <- function(libname, pkgname) {
+  the$startup_dir <- detect_startup_dir()
+}
 
 ## usethis namespace: start
 ## usethis namespace: end

@@ -22,6 +22,9 @@ fake_tokens <- c(
   # a token that is deliberately not one of this connection's: the scrubber
   # must redact a token-shaped string whoever it belongs to
   foreign = "jap_someoneelses1",
+  # the upper-case spelling of the prefix: scrub_secrets() matches `jap_`
+  # case-insensitively, and expect_no_token() has to know this one too
+  upper = "JAP_UPPER00",
   # tokens without the jap_ prefix, for the warning paths; `short` has
   # three characters and a tilde, so that it cannot occur inside a random
   # temporary path (a plain "abc" did, once, under R CMD check)
@@ -130,6 +133,11 @@ local_token_state <- function(.env = parent.frame()) {
 local_renviron_sandbox <- function(.env = parent.frame()) {
   dir <- withr::local_tempdir(.local_envir = .env)
   withr::local_dir(dir, .local_envir = .env)
+  # The directory R "started in" is the sandbox too: the package captures it
+  # at load time, and the project .Renviron is looked up there.
+  old_startup <- the$startup_dir
+  the$startup_dir <- dir
+  withr::defer(the$startup_dir <- old_startup, envir = .env)
   withr::local_envvar(
     c(R_ENVIRON_USER = file.path(dir, "user.Renviron")),
     .local_envir = .env

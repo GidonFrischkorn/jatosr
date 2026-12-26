@@ -171,10 +171,12 @@ config_host <- function(profile) {
 # (a hand-edited entry is the user's, not this package's to delete), and
 # replace every spelling of the profile they write with the lower-case one.
 config_set_host <- function(profile, host) {
-  profiles <- config_read_raw()
-  profiles <- profiles[tolower(names(profiles)) != tolower(profile)]
-  profiles[[tolower(profile)]] <- list(host = host)
-  config_write(profiles)
+  with_config_lock({
+    profiles <- config_read_raw()
+    profiles <- profiles[tolower(names(profiles)) != tolower(profile)]
+    profiles[[tolower(profile)]] <- list(host = host)
+    config_write(profiles)
+  })
 }
 
 # Put one profile's entry back as `before` had it, and leave every other
@@ -182,23 +184,129 @@ config_set_host <- function(profile, host) {
 # `before` was read. A file that did not exist before and now holds nothing
 # else is removed again.
 config_restore_profile <- function(profile, before, existed) {
-  now <- config_read_raw()
-  others <- now[tolower(names(now)) != tolower(profile)]
-  own <- before[tolower(names(before)) == tolower(profile)]
-  if (!existed && length(others) == 0 && length(own) == 0) {
-    unlink(config_path())
-    return(invisible(NULL))
-  }
-  config_write(c(others, own))
+  with_config_lock({
+    now <- config_read_raw()
+    others <- now[tolower(names(now)) != tolower(profile)]
+    own <- before[tolower(names(before)) == tolower(profile)]
+    if (!existed && length(others) == 0 && length(own) == 0) {
+      unlink(config_path())
+      return(invisible(NULL))
+    }
+    config_write(c(others, own))
+  })
 }
 
 # TRUE when the profile was there to remove.
 config_drop_profile <- function(profile) {
-  profiles <- config_read_raw()
-  hit <- tolower(names(profiles)) == tolower(profile)
-  if (!any(hit)) {
+  if (!file.exists(config_path())) {
     return(FALSE)
   }
-  config_write(profiles[!hit])
-  TRUE
+  with_config_lock({
+    profiles <- config_read_raw()
+    hit <- tolower(names(profiles)) == tolower(profile)
+    if (!any(hit)) {
+      return(FALSE)
+    }
+    config_write(profiles[!hit])
+    TRUE
+  })
+}
+
+# --- the lock ------------------------------------------------------------------
+#
+# Every writer reads the file, changes one profile and writes the whole file
+# back, so two sessions doing that at once lose one of the two changes (the
+# second reads before the first has written). The write itself is atomic
+# (temporary file and rename); the read-modify-write around it is what this
+# serialises, with a lock directory next to the file: dir.create() either
+# creates the directory or fails because it exists, in one step, on every
+# platform R runs on, and needs no package.
+#
+# A session that dies inside the critical section leaves the directory
+# behind, so a lock older than `stale` seconds is taken to be abandoned and
+# is removed. The critical section is one small file, milliseconds long, so
+# nothing legitimate holds it that long. Two waiters breaking the same stale
+# lock at the same moment can still both enter; that needs a crashed holder
+# and a collision within one polling interval, and costs what the lock
+# prevents in the first place: one lost update.
+
+config_lock_settings <- function() {
+  list(timeout = 20, stale = 10, interval = 0.05)
+}
+
+config_lock_path <- function() {
+  paste0(config_path(), ".lock")
+}
+
+with_config_lock <- function(expr, call = rlang::caller_env()) {
+  lock <- acquire_config_lock(call = call)
+  on.exit(release_config_lock(lock), add = TRUE)
+  expr
+}
+
+# The lock directory holds a file naming its owner. A lock is removed only by
+# the session that wrote its own name there, so a lock that was broken as
+# stale, and taken again by another session meanwhile, is not deleted by the
+# one that lost it. (An owner file that cannot be read leaves the lock to
+# expire.)
+config_lock_owner <- function() {
+  rlang::hash(list(Sys.getpid(), as.numeric(Sys.time()), proc.time()[["elapsed"]], tempfile()))
+}
+
+release_config_lock <- function(lock) {
+  owner_file <- file.path(lock, "owner")
+  mine <- attr(lock, "owner")
+  held_by <- tryCatch(readLines(owner_file, n = 1, warn = FALSE), error = function(cnd) NA_character_)
+  if (length(held_by) == 1 && identical(held_by, mine)) {
+    unlink(lock, recursive = TRUE)
+  }
+  invisible(NULL)
+}
+
+acquire_config_lock <- function(call = rlang::caller_env()) {
+  path <- config_path()
+  dir <- dirname(path)
+  if (!dir.exists(dir)) {
+    dir.create(dir, showWarnings = FALSE, recursive = TRUE)
+  }
+  if (!dir.exists(dir)) {
+    abort_config_write(path, "The directory could not be created.", call = call)
+  }
+  lock <- config_lock_path()
+  settings <- config_lock_settings()
+  deadline <- Sys.time() + settings$timeout
+  repeat {
+    if (suppressWarnings(dir.create(lock, showWarnings = FALSE))) {
+      owner <- config_lock_owner()
+      tryCatch(writeLines(owner, file.path(lock, "owner")), error = function(cnd) NULL, warning = function(cnd) NULL)
+      return(structure(lock, owner = owner))
+    }
+    # The deadline comes first, so that nothing below can keep the loop going
+    # past it.
+    if (Sys.time() > deadline) {
+      abort_config_write(
+        path,
+        "Another R session is writing it and did not finish in time.",
+        call = call
+      )
+    }
+    if (!dir.exists(lock)) {
+      # The holder let go between our attempt and this check. That is not a
+      # failure: try again, unless the directory does not let anyone create it.
+      if (file.access(dir, 2) != 0) {
+        abort_config_write(path, "The lock could not be created: the directory is not writable.", call = call)
+      }
+    } else {
+      age <- as.numeric(difftime(Sys.time(), file.mtime(lock), units = "secs"))
+      if (isTRUE(age > settings$stale)) {
+        unlink(lock, recursive = TRUE)
+        # Only when it is really gone is there something to try at once; a
+        # stale lock that cannot be removed is waited out like any other.
+        if (!dir.exists(lock)) {
+          next
+        }
+      }
+    }
+    Sys.sleep(settings$interval)
+  }
 }

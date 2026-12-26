@@ -30,9 +30,12 @@ jatos_token_info <- function(conn = jatos_connection()) {
 # jatos_connection() has warned about it. Keyed by a hash of the token,
 # never by the token.
 #
-# `token_cache` and `conn_tokens`: the tokens themselves, as masked secrets,
-# for the life of the session and no longer. Nothing here is ever written to
+# `token_cache` (per profile, then per host) and `conn_tokens`: the tokens
+# themselves, as masked secrets, for the life of the session and no longer. Nothing here is ever written to
 # disk; this environment is what the connection object used to be.
+#
+# `startup_dir`: the directory R started in, set by .onLoad() (see
+# detect_startup_dir() in R/renviron.R).
 #
 # `env_token_checked`, `config_warned`, `host_warned` and `unusual_warned`:
 # the once-per-session warnings, by what they have warned about. A warning
@@ -43,6 +46,7 @@ the$token_expiry <- list()
 the$expiry_warned <- character()
 the$token_cache <- list()
 the$conn_tokens <- list()
+the$startup_dir <- NULL
 the$env_token_checked <- character()
 the$config_warned <- character()
 the$host_warned <- character()
@@ -54,7 +58,9 @@ token_key <- function(conn) {
 }
 
 remember_token_expiry <- function(conn, expires, expired = NA) {
-  the$token_expiry[[token_key(conn)]] <- list(expires = expires, expired = expired)
+  the$token_expiry[[token_key(conn)]] <- list(
+    expires = expires, expired = expired, profile = conn$profile
+  )
   invisible(NULL)
 }
 
