@@ -27,7 +27,7 @@ body:
     attributes:
       label: Credential store self-check
       description: >-
-        The summary block at the end of `source("https://raw.githubusercontent.com/GidonFrischkorn/jatosr/main/data-raw/check-keyring.R")`. It holds no host, path or token.
+        The summary block at the end of `source("https://raw.githubusercontent.com/GidonFrischkorn/jatosr/9cbf4df05230a539f670d928df3b593be877ad7f/data-raw/check-keyring.R")`. It holds no host, path or token.
       render: text
     validations:
       required: true

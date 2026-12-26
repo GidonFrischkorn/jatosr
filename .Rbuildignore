@@ -20,3 +20,4 @@
 ^CONTRIBUTING\.md$
 ^\.Rhistory$
 ^\.gitattributes$
+^cran-test-timings\.csv$

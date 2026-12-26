@@ -77,6 +77,11 @@ jatosr, or a cache without a \code{metadata.json}.
 that cannot be unpacked.
 \item \code{jatosr_incomplete_download}: \code{\link[=jatos_export_results]{jatos_export_results()}} when a component
 result could not be downloaded.
+\item \code{jatosr_chunked_result}: a result file in the incremental chunk format,
+from \code{\link[=jatos_read_json]{jatos_read_json()}} and \code{\link[=jatos_read_results]{jatos_read_results()}}; a file jatosr
+cannot read yet, so \code{on_error = "skip"} skips it.
+\code{\link[=jatos_extract_fields]{jatos_extract_fields()}} does not raise it: it gives such a file the
+status \code{chunked}.
 \item \code{jatosr_file_exists}: a target file or batch folder is in the way and
 \code{overwrite = FALSE}.
 }
