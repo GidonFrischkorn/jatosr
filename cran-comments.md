@@ -5,27 +5,32 @@ First submission of jatosr 0.1.0, an R client for the REST API of JATOS
 
 ## Test environments
 
-* local: macOS 26.6.2, R 4.6.1, 2026-09-15.
-  `devtools::check(args = c("--as-cran", "--no-manual"))` with
-  `_R_CHECK_XREFS_PKGS_ARE_DECLARED_=TRUE`: 0 errors, 0 warnings, 0 notes;
-  examples, tests and vignettes run.
+* local: macOS 27.2.1, R 4.6.1 (aarch64-apple-darwin23), 2026-12-26,
+  on `develop` at 18220d2.
+  `devtools::check(remote = TRUE, manual = TRUE)`: 0 errors, 0 warnings,
+  1 note (CRAN incoming feasibility: "New submission"); examples, tests
+  (2567 expectations pass, 0 fail, 1 skip: the parquet branch, arrow is not
+  installed) and vignettes run; the PDF and HTML manuals build.
+  R 4.6.1 is no longer the release: R 4.6.2 (2026-10-29) is, R-oldrel is
+  4.5.3 and R-devel is 4.7.0. TODO Gidon: re-run the local check on R 4.6.2
+  before submission.
 * GitHub Actions (2026-09-15), notes treated as errors: macOS,
   Windows and Ubuntu on R-release, Ubuntu on R-devel and R-oldrel-1 all
   pass. Ubuntu on R 4.1, the declared minimum, passes with 1 note: arrow
   (Suggests) needs R >= 4.2 and is not installed there, so its tests skip.
-* local, `devtools::check(remote = TRUE, manual = TRUE)`: TODO Gidon, run
-  and paste the result here.
 * win-builder R-devel, `devtools::check_win_devel()`: TODO Gidon, paste the
   result here.
 * win-builder R-release, `devtools::check_win_release()`: TODO Gidon, paste
   the result here.
 * R-hub, `rhub::rhub_check()` (at least the Linux and Windows platforms):
-  TODO Gidon, paste the result here.
+  TODO Gidon, paste the result here. `rhub::rhub_doctor()` (2026-12-26)
+  reports the package ready: the workflow file is on the default branch and
+  active.
 
 ## R CMD check results
 
-0 errors | 0 warnings | 0 notes on the local check above. The incoming check
-is expected to add the "New submission" note.
+0 errors | 0 warnings | 1 note on the local check above: "New submission",
+the note the incoming check adds to every first submission.
 
 ## Notes for the reviewer
 
@@ -77,12 +82,10 @@ is expected to add the "New submission" note.
 * `arrow` is in Suggests and guarded by `rlang::check_installed()`; the
   parquet tests skip when it is not installed and run on GitHub Actions,
   where it is.
-* `urlchecker::url_check()`: the `URL` and `BugReports` entries
-  (`github.com/GidonFrischkorn/jatosr`) answer 404 while the repository is
-  private. TODO Gidon: re-run once the repository is public, before
-  submission.
-* `spelling::spell_check_package()` is clean against `inst/WORDLIST`
-  (`Language: en-GB`).
+* `urlchecker::url_check()` (2026-12-26): "All URLs are correct!" (9 URLs).
+  The repository is public.
+* `spelling::spell_check_package()` (2026-12-26): "No spelling errors found"
+  against `inst/WORDLIST` (`Language: en-GB`).
 * The Description names the 'smartr' package (Chenyu Li, MIT,
   <https://github.com/chenyu-psy/smartr>, not on CRAN) because the JATOS
   retrieval workflow is modelled on its JATOS functions. No code is copied or
@@ -94,8 +97,8 @@ is expected to add the "New submission" note.
 
 ## Open before submission (Gidon)
 
-* Three checks against a live JATOS server are still open and do not affect
-  the check, but should be run once before submission: `data.size` grows
+* TODO Gidon: three checks against a live JATOS server are still open and do
+  not affect the check, but should be run once before submission: `data.size` grows
   after `jatos.appendResultData()`; `POST /results/data` accepts
   `componentResultIds` in the body; the zip entry names of
   `POST /results/data`, `POST /results/files` (the `files/` folder) and
