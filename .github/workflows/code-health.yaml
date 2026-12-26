@@ -1,0 +1,64 @@
+# Advisory lint and the CRAN-tier time cap. Neither job is a required check:
+# the lint reports, the budget fails its own run when the cap is breached.
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+
+name: code-health.yaml
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
+        with:
+          extra-packages: any::lintr, local::.
+          needs: lint
+
+      # Advisory: lintr turns each finding into an annotation on the run (it
+      # detects GITHUB_ACTIONS) and the step does not fail on findings.
+      - name: Lint
+        run: |
+          lints <- lintr::lint_package()
+          print(lints)
+          cat(sprintf("%d lintr finding(s)\n", length(lints)))
+        shell: Rscript {0}
+
+  cran-budget:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
+        with:
+          extra-packages: any::pkgload
+          needs: check
+
+      - name: CRAN-tier time cap
+        run: Rscript .github/scripts/cran-budget.R
+
+      - name: Upload timings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cran-test-timings
+          path: cran-test-timings.csv
+          if-no-files-found: ignore
