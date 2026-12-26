@@ -343,3 +343,120 @@ test_that("check_connection rejects other objects", {
   local_fake_credentials()
   expect_invisible(check_connection(jatos_connection()))
 })
+
+test_that("a refused host is never echoed with its password, whatever the scheme or the spelling", {
+  hosts <- c(
+    "HTTPS://user:secretpw@x.example",
+    "Https://user:secretpw@x.example",
+    "https:/user:secretpw@x.example",
+    "htps://user:secretpw@x.example",
+    "ftp://user:secretpw@x.example",
+    "user:secretpw@x.example",
+    "https://user:pa/secretpw@x.example",
+    "https://user:secretpw#1@x.example",
+    "https://user:secretpw?1@x.example"
+  )
+  for (host in hosts) {
+    err <- expect_error(normalise_host(host), class = "jatosr_bad_argument")
+    expect_false(grepl("secretpw", conditionMessage(err), fixed = TRUE), info = host)
+  }
+  # the cases that parse as a host and a path are accepted as before
+  expect_equal(normalise_host("https://x.example/a@b"), "https://x.example/a@b")
+})
+
+test_that("strip_userinfo() hides what stands before the last @, in any case and any scheme", {
+  expect_equal(strip_userinfo("HTTPS://user:secretpw@x.example"), "HTTPS://x.example")
+  expect_equal(strip_userinfo("https://user:pa/secretpw@x.example"), "https://x.example")
+  expect_equal(strip_userinfo('"https://user:secretpw@x.example"'), '"https://x.example"')
+  expect_equal(strip_userinfo("https://x.example"), "https://x.example")
+  expect_equal(strip_userinfo(NA_character_), NA_character_)
+  expect_equal(strip_userinfo(c("https://a:b@x.example", "https://y.example")), c("https://x.example", "https://y.example"))
+})
+
+test_that("an upper-case host from the environment is not printed with its password", {
+  local_no_credentials()
+  withr::local_envvar(JATOS_HOST = "HTTPS://user:secretpw@x.example")
+  expect_false(any(grepl("secretpw", jatos_list_profiles()$host, fixed = TRUE)))
+  expect_false(any(grepl("secretpw", capture_messages(jatos_credentials_sitrep()), fixed = TRUE)))
+  err <- expect_error(jatos_connection("https://user:secretpw@x.example"), class = "jatosr_bad_profile")
+  expect_false(grepl("secretpw", conditionMessage(err), fixed = TRUE))
+  err <- expect_error(jatos_connection("user:secretpw@x"), class = "jatosr_bad_profile")
+  expect_false(grepl("secretpw", conditionMessage(err), fixed = TRUE))
+})
+
+test_that("the token on the wire comes from the source the connection is labelled with", {
+  wire <- function(conn) reveal_secret(conn_token(conn))
+  header <- function(conn) {
+    httr2::req_get_headers(jatos_req(conn, "studies"), redacted = "reveal")[["Authorization"]]
+  }
+  local_no_credentials()
+  local_fake_keyring(list(default = fake_token))
+  config_set_host("default", fake_host)
+
+  conn <- jatos_connection()
+  expect_equal(conn$auth_from, "keyring")
+  # an environment token appears later, and the session forgets what it cached
+  withr::local_envvar(JATOS_TOKEN = fake_tokens[["other"]])
+  suppressMessages(jatos_forget_credentials())
+
+  expect_match(paste(format(conn), collapse = " "), "from the credential store")
+  expect_equal(wire(conn), fake_token)
+  expect_equal(header(conn), paste("Bearer", fake_token))
+
+  # the store holds nothing any more: an error, not the environment token
+  keyring_delete("default")
+  suppressMessages(jatos_forget_credentials())
+  expect_error(conn_token(conn), class = "jatosr_no_token")
+})
+
+test_that("a connection whose token was typed cannot fall back to the environment after forgetting", {
+  local_no_credentials()
+  config_set_host("default", fake_host)
+  withr::local_options(list(rlang_interactive = TRUE))
+  local_mocked_bindings(prompt_for_token = function(...) fake_tokens[["zebra"]])
+  conn <- jatos_connection()
+  expect_equal(conn$auth_from, "prompt")
+
+  withr::local_envvar(JATOS_TOKEN = fake_tokens[["other"]])
+  suppressMessages(jatos_forget_credentials())
+  err <- expect_error(conn_token(conn), class = "jatosr_no_token")
+  expect_match(conditionMessage(err), "jatos_connection")
+  expect_no_token(conditionMessage(err))
+})
+
+test_that("a token fetched again at request time is checked against the profile's host", {
+  wire <- function(conn) reveal_secret(conn_token(conn))
+  host_a <- "https://a.example.org"
+  host_b <- "https://b.example.org"
+  local_no_credentials()
+  local_fake_keyring(list(default = fake_token))
+  config_set_host("default", host_a)
+
+  # the profile is pointed at B with another token; the old connection still names A
+  old <- jatos_connection()
+  suppressMessages(jatos_set_credentials(host_b, fake_tokens[["admin"]], check = FALSE))
+  w <- capture_warnings(sent <- wire(old))
+  expect_equal(sent, fake_tokens[["admin"]])
+  expect_length(w, 1)
+  expect_match(w, "not the host of profile")
+  expect_match(w, host_a, fixed = TRUE)
+  expect_match(w, host_b, fixed = TRUE)
+  expect_no_token(w)
+  expect_no_warning(wire(old))
+
+  # a connection read back from a file with another host
+  token_cache_clear()
+  the$host_warned <- character()
+  config_set_host("default", host_a)
+  suppressWarnings(elsewhere <- jatos_connection(host = "https://elsewhere.example"))
+  path <- withr::local_tempfile(fileext = ".rds")
+  saveRDS(elsewhere, path)
+  token_cache_clear()
+  the$host_warned <- character()
+  restored <- readRDS(path)
+  w <- capture_warnings(sent <- wire(restored))
+  expect_equal(sent, fake_tokens[["admin"]])
+  expect_length(w, 1)
+  expect_match(w, "https://elsewhere.example", fixed = TRUE)
+  expect_no_token(w)
+})

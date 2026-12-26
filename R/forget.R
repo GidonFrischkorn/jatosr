@@ -22,7 +22,10 @@
 #' file, nor any environment variable: nothing is deleted from the machine
 #' (see [jatos_remove_credentials()] for that), and an environment variable
 #' that defines the token still wins. A connection made with an explicit
-#' `token =` keeps that token.
+#' `token =` keeps that token. A connection that took its token from the
+#' credential store fetches it from there again at its next request; one
+#' whose token was typed at a prompt cannot, and its next request fails with
+#' class `jatosr_no_token` until [jatos_connection()] is called again.
 #'
 #' To replace a token, store the new one with [jatos_set_credentials()],
 #' which also forgets the old one. Use this function when the new token was
@@ -68,7 +71,7 @@ jatos_forget_credentials <- function(profile = Sys.getenv("JATOS_PROFILE", "defa
   for (name in names(forgot)) {
     what <- forgot[[name]]
     cli::cli_inform(c(
-      "v" = "Forgot {.val {what}} of profile {.val {name}}."
+      "v" = "Forgot {what} of profile {.val {name}}."
     ))
   }
   cli::cli_inform(c(

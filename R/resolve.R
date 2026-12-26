@@ -132,11 +132,18 @@ conn_token_peek <- function(conn) {
   explicit <- the$conn_tokens[[conn$id]]
   from_env <- Sys.getenv(credential_var("TOKEN", conn$profile), unset = "")
   cached <- token_cache_get(conn$profile, host = conn$host)
-  pinned <- switch(conn$auth_from %||% "",
+  label <- conn$auth_from %||% ""
+  # A connection labelled "keyring" or "prompt" sends the token of that
+  # source or none: the environment variable is not a fallback for it, or a
+  # variable set after the connection was built (or a cache emptied by
+  # jatos_forget_credentials()) would put another token on the wire than the
+  # one its print names.
+  if (label %in% c("keyring", "prompt")) {
+    return(cached$secret)
+  }
+  pinned <- switch(label,
     argument = explicit,
     env = if (nzchar(from_env)) new_secret(from_env),
-    keyring = ,
-    prompt = cached$secret,
     NULL
   )
   if (!is.null(pinned)) {
@@ -157,15 +164,49 @@ conn_token_peek <- function(conn) {
 # The token a request will use. Never prompts: a request is not the place to
 # ask a question, and a connection built in this session has already put its
 # token within reach of conn_token_peek().
+#
+# When the session has forgotten it (jatos_forget_credentials(), or a
+# connection read back from an rds), the token is fetched again from the
+# source the connection is labelled with: the credential store for
+# "keyring", which is aborted on when it holds nothing; for "prompt" there is
+# nothing to fetch it from and the request is refused with
+# `jatosr_no_token`, so a connection is built again to be asked again. A
+# token that is fetched again from the store is sent to `conn$host` without
+# jatos_connection() having looked at the pair, so the host check runs here
+# too.
 conn_token <- function(conn, call = rlang::caller_env()) {
   peeked <- conn_token_peek(conn)
   if (!is.null(peeked)) {
     return(peeked)
   }
-  resolve_token(conn$profile, host = conn$host, prompt = FALSE, call = call)$secret
+  label <- conn$auth_from %||% ""
+  profile <- tolower(conn$profile)
+  if (identical(label, "keyring")) {
+    status <- keyring_status()
+    entry <- if (status$usable) keyring_has(profile, status = status)
+    if (is.null(entry)) {
+      abort_no_token(profile, credential_var("TOKEN", profile), status, call = call)
+    }
+    secret <- keyring_token(entry, call = call)
+    token_cache_set(profile, secret, "keyring", host = conn$host)
+    warn_host_mismatch(profile, conn$host, "keyring", origin = "connection", call = call)
+    return(secret)
+  }
+  if (identical(label, "prompt")) {
+    cli::cli_abort(
+      c(
+        "The token typed for profile {.val {profile}} is no longer held by this session.",
+        "i" = "It was forgotten by {.fn jatos_forget_credentials}, or this connection was read back from a file. Run {.fn jatos_connection} again to be asked."
+      ),
+      call = call,
+      class = "jatosr_no_token"
+    )
+  }
+  resolved <- resolve_token(conn$profile, host = conn$host, prompt = FALSE, call = call)
+  warn_host_mismatch(profile, conn$host, resolved$source, origin = "connection", call = call)
+  resolved$secret
 }
 
-# Every host of the profile, or every profile.
 token_cache_clear <- function(profile = NULL) {
   if (is.null(profile)) {
     the$token_cache <- list()

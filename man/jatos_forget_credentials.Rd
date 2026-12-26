@@ -46,7 +46,10 @@ It touches neither the credential store, nor the profile configuration
 file, nor any environment variable: nothing is deleted from the machine
 (see \code{\link[=jatos_remove_credentials]{jatos_remove_credentials()}} for that), and an environment variable
 that defines the token still wins. A connection made with an explicit
-\verb{token =} keeps that token.
+\verb{token =} keeps that token. A connection that took its token from the
+credential store fetches it from there again at its next request; one
+whose token was typed at a prompt cannot, and its next request fails with
+class \code{jatosr_no_token} until \code{\link[=jatos_connection]{jatos_connection()}} is called again.
 
 To replace a token, store the new one with \code{\link[=jatos_set_credentials]{jatos_set_credentials()}},
 which also forgets the old one. Use this function when the new token was
