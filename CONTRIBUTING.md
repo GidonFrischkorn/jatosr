@@ -165,8 +165,8 @@ devtools::check()
 not the generated files. Every user-facing change gets a bullet in
 `NEWS.md`.
 
-The `code-health` workflow reports the lint findings as annotations without
-failing, and runs the tests as CRAN does (`.github/scripts/cran-budget.R`),
+The `code-health` workflow lints without failing (GitHub shows only a limited
+number of annotations per step, so the job log has the full list), and runs the tests as CRAN does (`.github/scripts/cran-budget.R`),
 failing when they take longer than the cap set in that script.
 
 ## Rules

@@ -5,6 +5,9 @@
 # here before CRAN sees it. Run from the package root:
 #   Rscript .github/scripts/cran-budget.R
 # Modelled on the script of the same name in bmm. Seconds throughout.
+# Limit: only expectations inside test_that() are counted; one written at the
+# top level of a test file and failing is not seen here (testthat's own run
+# does not fail on it either). Keep expectations inside test_that().
 #
 # CAP: CRAN returns a package whose check takes more than 10 minutes, tests
 # included. Three CRAN-mode runs on a developer machine (2026-12-26,
