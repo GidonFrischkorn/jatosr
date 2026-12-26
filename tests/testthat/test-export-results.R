@@ -61,10 +61,10 @@ test_that("jatos_export_results runs the pipeline once and writes what the steps
   expect_null(prov$batch_id)
   expect_length(prov$filters, 0)
   expect_null(prov$fields)
-  expect_equal(prov$cache, normalizePath(cache))
+  expect_equal(prov$cache, "cache")
   expect_equal(prov$counts$on_server, list(study_results = 4L, component_results = 6L))
   expect_equal(prov$counts$exported, list(study_results = 4L, component_results = 6L, files_read = 4L, trials = 6L))
-  expect_equal(prov$files, list(trials = file, metadata = file.path(root, "study12_metadata.rds")))
+  expect_equal(prov$files, list(trials = "study12.rds", metadata = "study12_metadata.rds"))
   expect_no_token(readLines(file.path(root, "study12_export.json")))
 })
 
@@ -225,7 +225,7 @@ test_that("jatos_export_results with split = 'component' writes one trials file 
   expect_identical(readRDS(files[2]), out[["132"]])
   expect_equal(readRDS(file.path(root, "s13_metadata.rds"))$study_result_id, 9004L)
   prov <- jsonlite::read_json(file.path(root, "s13_export.json"))
-  expect_equal(unlist(prov$files$trials), files)
+  expect_equal(unlist(prov$files$trials), basename(files))
   expect_equal(prov$counts$exported$trials, 2L)
   expect_match(paste(msgs, collapse = "\n"), "Wrote 2 trials from 2 component results")
 })
@@ -328,7 +328,7 @@ test_that("the metadata sidecar may have a format of its own", {
   expect_true(file.exists(sidecar))
   back <- utils::read.csv(sidecar, encoding = "UTF-8", na.strings = "")
   expect_equal(back$study_result_id, c(9001L, 9002L, 9003L, 9004L))
-  expect_equal(jsonlite::read_json(file.path(root, "s_export.json"))$files$metadata, sidecar)
+  expect_equal(jsonlite::read_json(file.path(root, "s_export.json"))$files$metadata, "s_meta.csv")
 
   # a sidecar path without an extension cannot be written, and says so before any request
   rec <- local_download_mock()
@@ -510,4 +510,44 @@ test_that("jatos_export_results checks its arguments before any request", {
   expect_length(rec$requests, 0)
   expect_false(dir.exists(cache))
   expect_equal(list.files(root), character())
+})
+
+test_that("the provenance record holds no absolute path and names files relative to itself", {
+  local_download_mock()
+  root <- withr::local_tempdir()
+  elsewhere <- withr::local_tempdir()
+  cache <- file.path(root, "cache")
+  file <- file.path(root, "study12.rds")
+  outside_sidecar <- file.path(elsewhere, "people.csv")
+
+  suppressMessages(jatos_export_results(
+    study_id = 12, cache = cache, file = file, metadata_file = outside_sidecar, archive_results = FALSE
+  ))
+  prov_file <- file.path(root, "study12_export.json")
+  text <- paste(readLines(prov_file), collapse = "\n")
+  # nothing of the machine's temporary tree, however it is spelled
+  for (leak in unique(c(dirname(tempdir()), dirname(normalizePath(tempdir())), root, elsewhere, normalizePath(root)))) {
+    expect_false(grepl(leak, text, fixed = TRUE), info = leak)
+  }
+  expect_false(grepl(path.expand("~"), text, fixed = TRUE))
+
+  prov <- jsonlite::read_json(prov_file)
+  # inside the provenance file's directory: relative to it
+  expect_equal(prov$cache, "cache")
+  expect_equal(prov$files$trials, "study12.rds")
+  # outside it: the file name alone, no directory
+  expect_equal(prov$files$metadata, "people.csv")
+
+  # an offline export names the cached metadata files relative to the cache,
+  # which keeps the batches apart
+  suppressMessages(jatos_export_results(
+    study_id = 12, cache = cache, file = file.path(root, "off.rds"), download = FALSE
+  ))
+  off <- jsonlite::read_json(file.path(root, "off_export.json"))
+  off_text <- paste(readLines(file.path(root, "off_export.json")), collapse = "\n")
+  expect_false(grepl(dirname(tempdir()), off_text, fixed = TRUE))
+  files <- vapply(off$counts$in_cache$metadata_files, function(x) x$file, character(1))
+  expect_true(all(startsWith(files, "batch_")))
+  expect_false(anyDuplicated(files) > 0)
+  expect_true(all(grepl("metadata.json$", files)))
 })
