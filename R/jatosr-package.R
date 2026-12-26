@@ -67,6 +67,10 @@
 #'   that cannot be unpacked.
 #' * `jatosr_incomplete_download`: [jatos_export_results()] when a component
 #'   result could not be downloaded.
+#' * `jatosr_chunked_result`: a result file in the incremental chunk format,
+#'   from [jatos_read_json()], [jatos_read_results()] and
+#'   [jatos_extract_fields()]; a file jatosr cannot read yet, so
+#'   `on_error = "skip"` skips it.
 #' * `jatosr_file_exists`: a target file or batch folder is in the way and
 #'   `overwrite = FALSE`.
 #'

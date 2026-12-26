@@ -78,6 +78,9 @@ jatos_extract_fields <- function(metadata,
   occurrences <- purrr::map(rlang::set_names(fields), function(field) vector("list", length(files)))
   for (i in idx) {
     text <- read_text_file(files[[i]])
+    if (is_chunked_text(text)) {
+      abort_chunked_result(files[[i]])
+    }
     for (field in fields) {
       occurrences[[field]][[i]] <- extract_field_occurrences(text, field)
     }

@@ -90,6 +90,9 @@ trial already (the usual case for a \code{participant_id} set with
 \code{jsPsych.data.addProperties()}). Leave such a column out of
 \code{metadata_cols}; the trials carry it.
 
+A file in the incremental chunk format is an error of class
+\code{jatosr_chunked_result} (a skipped file with \code{on_error = "skip"}).
+
 Result files that are not jsPsych JSON arrays (PsychoJS csv, OSWeb or
 lab.js output) are read with a \code{reader} of your own, a function that
 takes one file path and returns a data frame; the join and the binding

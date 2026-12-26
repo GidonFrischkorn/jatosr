@@ -331,3 +331,12 @@ test_that("jatos_study_results reacts to an extracted field and ignores its stat
   expect_false("pid_status" %in% names(sr))
   expect_false("status" %in% names(sr))
 })
+
+test_that("a file in the incremental chunk format is refused by the extractor too", {
+  meta <- meta_with_files(list(
+    "7001" = '[{"participant_id":"P1"}]',
+    "7003" = '{"_chunk":0,"rows_from":0,"rows_to":1,"rows":[{"participant_id":"P2"}]}'
+  ))
+  err <- expect_error(suppressMessages(jatos_extract_fields(meta, "participant_id")), class = "jatosr_chunked_result")
+  expect_match(conditionMessage(err), "comp-result_7003")
+})
