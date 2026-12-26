@@ -175,8 +175,13 @@ test_that("scrub_secrets also redacts bearer values and the upper-case prefix", 
   out <- scrub_secrets(paste("bad", fake_tokens[["upper"]], "and", fake_tokens[["foreign"]]))
   expect_equal(out, "bad <token redacted> and <token redacted>")
   expect_no_token(out)
-  # ordinary prose is left alone
+  # ordinary prose is left alone, including the words servers put after "Bearer"
   expect_equal(scrub_secrets("The bearer of this study"), "The bearer of this study")
+  expect_equal(scrub_secrets("Bearer authentication is required"), "Bearer authentication is required")
+  expect_equal(scrub_secrets("Invalid bearer credentials"), "Invalid bearer credentials")
+  # with a colon, and a value that holds a digit, or is long, or looks like a JWT
+  expect_equal(scrub_secrets("Bearer: abcdefgh1234"), "<token redacted>")
+  expect_equal(scrub_secrets("Authorization: Bearer abcdefghijklmnopqrstuvwxyz"), "Authorization: <token redacted>")
 })
 
 test_that("the 401 hint names the way to refresh a rotated token, not a restart", {

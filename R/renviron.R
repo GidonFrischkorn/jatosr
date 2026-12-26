@@ -42,6 +42,14 @@ renviron_lines_for <- function(lines, vars) {
     "^([^=[:space:]]+)[[:space:]]*=.*$", "\\1=<value hidden>",
     lines[secret]
   )
+  # A host line may carry a username or password in its URL.
+  host_lines <- which(!secret)
+  for (i in host_lines) {
+    parts <- regmatches(lines[[i]], regexec("^([^=]*=)(.*)$", lines[[i]]))[[1]]
+    if (length(parts) == 3) {
+      lines[[i]] <- paste0(parts[[2]], strip_userinfo(parts[[3]]))
+    }
+  }
   lines
 }
 

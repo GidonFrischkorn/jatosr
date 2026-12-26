@@ -179,9 +179,20 @@ scrub_secrets <- function(text, conn = NULL) {
     }
   }
   # Whoever's token it is, and however the server spelled it: the prefix in
-  # any case, and whatever follows the word "Bearer" when it is long enough
-  # to be a credential rather than the next word of a sentence.
-  text <- gsub("(?i)\\bbearer\\s+[A-Za-z0-9._~+/=-]{8,}", "<token redacted>", text, perl = TRUE)
+  # any case, and what follows the word "Bearer" (after a space or a colon)
+  # when it is made of the characters RFC 6750 allows in a credential and
+  # looks like one: it holds a digit, or is 20 characters or longer, or has
+  # a separator (. _ ~ + / =) between two alphanumerics, as a JWT or a base64
+  # value has. A sentence such as "Bearer authentication is required" has
+  # none of these and is left alone.
+  chars <- "[A-Za-z0-9._~+/=-]"
+  looks_like_value <- sprintf(
+    "(?=%s*[0-9]|%s{20}|[A-Za-z0-9]+[._~+/=]+[A-Za-z0-9])", chars, chars
+  )
+  text <- gsub(
+    sprintf("(?i)\\bbearer[:[:space:]][[:space:]]*%s%s+", looks_like_value, chars),
+    "<token redacted>", text, perl = TRUE
+  )
   gsub("(?i)jap_[A-Za-z0-9_-]+", "<token redacted>", text, perl = TRUE)
 }
 

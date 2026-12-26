@@ -63,7 +63,10 @@ jatos_connection <- function(profile = Sys.getenv("JATOS_PROFILE", "default"),
   # warnings below have something to look at.
   resolved <- resolve_token(profile, token, host = host)
   warn_if_unusual_token(reveal_secret(resolved$secret), once = TRUE)
-  warn_host_mismatch(profile, host, resolved$source, explicit = explicit_host)
+  warn_host_mismatch(
+    profile, host, resolved$source,
+    origin = if (explicit_host) "argument" else "env"
+  )
   conn <- new_connection(
     host = host,
     profile = profile,
@@ -118,10 +121,16 @@ new_connection <- function(host,
 # to compare against when the profile has no recorded host. An environment
 # token is the CI path and sent wherever its own variables say, which stays
 # free, unless an explicit `host` overrides what they say.
-warn_host_mismatch <- function(profile, host, source, explicit = FALSE,
+#
+# `origin` says where the host came from, for the wording: "argument" (an
+# explicit `host =`), "env" (the environment variable) or "connection" (an
+# existing connection object whose token is resolved again at request time).
+warn_host_mismatch <- function(profile, host, source,
+                               origin = c("env", "argument", "connection"),
                                call = rlang::caller_env()) {
+  origin <- rlang::arg_match(origin)
   from_store <- source %in% c("keyring", "prompt")
-  if (!from_store && !(explicit && identical(source, "env"))) {
+  if (!from_store && !(identical(origin, "argument") && identical(source, "env"))) {
     return(invisible(NULL))
   }
   recorded <- if (from_store) stored_host(profile) else configured_host(profile)
@@ -133,11 +142,11 @@ warn_host_mismatch <- function(profile, host, source, explicit = FALSE,
     return(invisible(NULL))
   }
   the$host_warned <- c(the$host_warned, key)
-  lead <- if (explicit) {
-    "{.arg host} {.url {host}} is not the host of profile {.val {profile}}, which is {.url {recorded}}."
-  } else {
+  lead <- switch(origin,
+    argument = "{.arg host} {.url {host}} is not the host of profile {.val {profile}}, which is {.url {recorded}}.",
+    connection = "This connection's host {.url {host}} is not the host of profile {.val {profile}}, which is {.url {recorded}}.",
     "{.envvar {credential_var('HOST', profile)}} names {.url {host}}, which is not the host of profile {.val {profile}}: that is {.url {recorded}}."
-  }
+  )
   cli::cli_warn(
     c(
       lead,
@@ -208,6 +217,20 @@ normalise_host <- function(host, call = rlang::caller_env()) {
       class = "jatosr_bad_argument"
     )
   }
+  # A host curl would read differently from how it is spelled (a "/", "?" or
+  # "#" inside what looks like userinfo) is refused without being shown: what
+  # stands before the "@" may be a password.
+  parsed <- tryCatch(httr2::url_parse(host), error = function(cnd) NULL)
+  if (is.null(parsed) || !nzchar(parsed$hostname %||% "")) {
+    cli::cli_abort(
+      c(
+        "{.arg host} is not a valid URL.",
+        "i" = "It is not shown here, in case it contains a username or password."
+      ),
+      call = call,
+      class = "jatosr_bad_argument"
+    )
+  }
   if (identical(parts$scheme, "http") && !parts$hostname %in% c("localhost", "127.0.0.1", "::1")) {
     cli::cli_warn(
       c(
@@ -248,11 +271,15 @@ parse_host <- function(host) {
   )
 }
 
-# What may be shown of a host that may carry a username or password: the
-# userinfo is taken out of a URL, and out of a bare `user:pw@host` too.
-# Vectorised and NA-safe, because the listings pass whole columns through it.
+# What may be shown of a host that may carry a username or password. For
+# display only, and it errs towards hiding: everything between the scheme (any
+# scheme, any case, even a mistyped one) and the last "@" is dropped, a
+# leading quote included in what is kept, so that a password containing "/",
+# "?" or "#" goes too. `user:pw@host` without a scheme is covered by the same
+# pattern. Vectorised and NA-safe, because the listings pass whole columns
+# through it.
 strip_userinfo <- function(host) {
-  sub("^((https?://)?)[^/?#]*@", "\\1", host)
+  sub("^[[:space:]]*([\"']?([A-Za-z][A-Za-z0-9+.-]*:/*)?).*@", "\\1", host)
 }
 
 is_jatos_connection <- function(x) {

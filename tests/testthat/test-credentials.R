@@ -851,7 +851,8 @@ test_that("jatos_forget_credentials() drops the session's state for one profile 
 
   # a token rotated in the store is read at the next connection
   keyring_set("default", fake_tokens[["other"]])
-  expect_equal(wire(conn), fake_tokens[["other"]])
+  # the connection names JATOS_HOST's server, not the profile's: said again
+  expect_warning(expect_equal(wire(conn), fake_tokens[["other"]]), "not the host of profile")
   suppressWarnings(fresh <- jatos_connection())
   expect_equal(wire(fresh), fake_tokens[["other"]])
 })
@@ -910,4 +911,32 @@ test_that("a connection that carries its own token survives jatos_forget_credent
   conn <- jatos_connection(host = fake_host, token = fake_tokens[["explicit"]])
   suppressMessages(jatos_forget_credentials(all = TRUE))
   expect_equal(reveal_secret(conn_token(conn)), fake_tokens[["explicit"]])
+})
+
+test_that("an .Renviron host line is shown without its username and password", {
+  lines <- c(
+    'JATOS_HOST="https://user:secretpw@x.example"',
+    "JATOS_HOST_LAB = HTTPS://u:secretpw@y.example/jatos",
+    sprintf("JATOS_TOKEN=%s", fake_token)
+  )
+  shown <- renviron_lines_for(lines, c("JATOS_HOST", "JATOS_HOST_LAB", "JATOS_TOKEN"))
+  expect_false(any(grepl("secretpw", shown, fixed = TRUE)))
+  expect_equal(shown[[1]], 'JATOS_HOST="https://x.example"')
+  expect_equal(shown[[3]], "JATOS_TOKEN=<value hidden>")
+  expect_no_token(shown)
+})
+
+test_that("the sitrep prints no password from an .Renviron host line or the environment", {
+  dir <- local_no_credentials()
+  writeLines("JATOS_HOST=https://user:secretpw@x.example", file.path(dir, "user.Renviron"))
+  withr::local_envvar(JATOS_HOST = "https://user:secretpw@x.example")
+  out <- capture_messages(jatos_credentials_sitrep())
+  expect_gt(length(out), 0)
+  expect_false(any(grepl("secretpw", out, fixed = TRUE)))
+  expect_true(any(grepl("JATOS_HOST=https://x.example", out, fixed = TRUE)))
+  # the remover names the file, not its lines
+  msgs <- capture_messages(suppressWarnings(jatos_remove_credentials(confirm = FALSE)))
+  expect_false(any(grepl("secretpw", msgs, fixed = TRUE)))
+  w <- capture_warnings(jatos_remove_credentials(confirm = FALSE))
+  expect_false(any(grepl("secretpw", w, fixed = TRUE)))
 })
