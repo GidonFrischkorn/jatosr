@@ -775,5 +775,139 @@ test_that("renviron_path honours R_ENVIRON_USER and scope", {
   expect_equal(renviron_path("user"), "/tmp/custom.Renviron")
   withr::local_envvar(R_ENVIRON_USER = "")
   expect_equal(renviron_path("user"), path.expand("~/.Renviron"))
-  expect_equal(renviron_path("project"), file.path(getwd(), ".Renviron"))
+  expect_equal(renviron_path("project"), file.path(startup_dir(), ".Renviron"))
+})
+
+# --- the directory R started in -------------------------------------------------
+
+test_that("the project .Renviron is looked up where R started, not where it is now", {
+  dir <- local_no_credentials()
+  elsewhere <- withr::local_tempdir()
+  withr::local_dir(elsewhere)
+  expect_equal(renviron_path("project"), file.path(dir, ".Renviron"))
+})
+
+test_that("detect_startup_dir() takes the load-time directory unless PWD is the better witness", {
+  a <- withr::local_tempdir()
+  b <- withr::local_tempdir()
+  # no PWD, an empty one, a directory that does not exist: the load-time one
+  expect_equal(detect_startup_dir(a, NA_character_), a)
+  expect_equal(detect_startup_dir(a, ""), a)
+  expect_equal(detect_startup_dir(a, file.path(b, "nope")), a)
+  # the same directory spelled differently
+  expect_equal(detect_startup_dir(a, paste0(a, "/")), a)
+  # they differ and neither holds an .Renviron: nothing to tell them apart
+  expect_equal(detect_startup_dir(a, b), a)
+  # setwd() ran before the package was loaded: only PWD's directory has the file R read
+  writeLines("X=1", file.path(b, ".Renviron"))
+  expect_equal(detect_startup_dir(a, b), b)
+  # a launcher that left PWD stale while the load-time directory has one too
+  writeLines("X=1", file.path(a, ".Renviron"))
+  expect_equal(detect_startup_dir(a, b), a)
+})
+
+# --- jatos_forget_credentials() -------------------------------------------------
+
+test_that("jatos_forget_credentials() drops the session's state for one profile and nothing else", {
+  wire <- function(conn) reveal_secret(conn_token(conn))
+  local_no_credentials()
+  local_fake_keyring(list(default = fake_token, lab_admin = fake_tokens[["admin"]]))
+  config_set_host("default", fake_host)
+  config_set_host("lab_admin", fake_host)
+  other_host <- "https://other-b.example.org"
+  withr::local_envvar(JATOS_HOST = other_host)
+
+  suppressWarnings(conn <- jatos_connection())
+  withr::local_envvar(JATOS_HOST_LAB_ADMIN = other_host)
+  suppressWarnings(admin <- jatos_connection("lab_admin"))
+  remember_token_expiry(conn, Sys.time() + 3600, FALSE)
+  remember_token_expiry(admin, Sys.time() + 3600, FALSE)
+  suppressWarnings(jatos_connection())
+  expect_true(length(the$expiry_warned) > 0)
+  expect_true(length(the$host_warned) > 0)
+  config_before <- readLines(config_path())
+  entries_before <- keyring_list()
+
+  msgs <- capture_messages(res <- withVisible(jatos_forget_credentials()))
+  expect_false(res$visible)
+  expect_equal(res$value, "default")
+  expect_match(paste(msgs, collapse = " "), "Forgot")
+  expect_match(paste(msgs, collapse = " "), "default")
+  expect_no_token(msgs)
+
+  # the profile's session state is gone ...
+  expect_null(token_cache_get("default", host = other_host))
+  expect_false(any(startsWith(the$host_warned, "default ")))
+  expect_false(any(vapply(the$token_expiry, function(x) identical(x$profile, "default"), logical(1))))
+  # ... the other profile's is not
+  expect_false(is.null(token_cache_get("lab_admin", host = other_host)))
+  expect_true(any(startsWith(the$host_warned, "lab_admin ")))
+  expect_true(any(vapply(the$token_expiry, function(x) identical(x$profile, "lab_admin"), logical(1))))
+  # and neither the store, the file nor the environment was touched
+  expect_equal(keyring_list(), entries_before)
+  expect_equal(readLines(config_path()), config_before)
+  expect_equal(Sys.getenv("JATOS_HOST"), other_host)
+  expect_equal(wire(admin), fake_tokens[["admin"]])
+
+  # a token rotated in the store is read at the next connection
+  keyring_set("default", fake_tokens[["other"]])
+  expect_equal(wire(conn), fake_tokens[["other"]])
+  suppressWarnings(fresh <- jatos_connection())
+  expect_equal(wire(fresh), fake_tokens[["other"]])
+})
+
+test_that("the expiry warning and the host warning can fire again after forgetting", {
+  local_no_credentials()
+  local_fake_keyring(list(default = fake_token))
+  config_set_host("default", fake_host)
+  withr::local_envvar(JATOS_HOST = "https://other-b.example.org")
+  suppressWarnings(conn <- jatos_connection())
+  remember_token_expiry(conn, Sys.time() + 3600, FALSE)
+
+  expect_warning(jatos_connection(), "expires on")
+  expect_no_warning(jatos_connection())
+
+  suppressMessages(jatos_forget_credentials())
+  # the expiry record is gone too: no warning until jatos_token_info() runs again
+  w <- capture_warnings(conn <- jatos_connection())
+  expect_length(w, 1)
+  expect_match(w, "not the host of profile")
+  expect_no_match(w, "expires on")
+  remember_token_expiry(conn, Sys.time() + 3600, FALSE)
+  expect_warning(jatos_connection(), "expires on")
+})
+
+test_that("jatos_forget_credentials(all = TRUE) drops every profile, and says when there is nothing", {
+  local_no_credentials()
+  token_cache_set("default", new_secret(fake_token), "keyring", host = fake_host)
+  token_cache_set("lab_admin", new_secret(fake_tokens[["admin"]]), "keyring", host = fake_host)
+  the$host_warned <- c("lab_admin https://x.example")
+
+  msgs <- capture_messages(res <- jatos_forget_credentials(all = TRUE))
+  expect_setequal(res, c("default", "lab_admin"))
+  expect_length(the$token_cache, 0)
+  expect_equal(the$host_warned, character())
+  expect_no_token(msgs)
+
+  msgs <- capture_messages(res <- jatos_forget_credentials("lab_admin"))
+  expect_equal(res, character())
+  expect_match(paste(msgs, collapse = " "), "Nothing to forget")
+})
+
+test_that("jatos_forget_credentials() checks its arguments", {
+  local_no_credentials()
+  expect_error(jatos_forget_credentials("lab-admin"), class = "jatosr_bad_profile")
+  expect_error(jatos_forget_credentials(all = NA), class = "jatosr_bad_argument")
+  expect_error(jatos_forget_credentials("lab_admin", all = TRUE), class = "jatosr_bad_argument")
+  # the profile is case-insensitive, like everywhere else
+  token_cache_set("lab_admin", new_secret(fake_tokens[["admin"]]), "keyring", host = fake_host)
+  suppressMessages(jatos_forget_credentials("LAB_ADMIN"))
+  expect_null(token_cache_get("lab_admin", host = fake_host))
+})
+
+test_that("a connection that carries its own token survives jatos_forget_credentials()", {
+  local_no_credentials()
+  conn <- jatos_connection(host = fake_host, token = fake_tokens[["explicit"]])
+  suppressMessages(jatos_forget_credentials(all = TRUE))
+  expect_equal(reveal_secret(conn_token(conn)), fake_tokens[["explicit"]])
 })

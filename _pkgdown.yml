@@ -9,6 +9,7 @@ reference:
   - jatos_connection
   - jatos_set_credentials
   - jatos_remove_credentials
+  - jatos_forget_credentials
   - jatos_credentials_sitrep
   - jatos_has_credentials
   - jatos_list_profiles
