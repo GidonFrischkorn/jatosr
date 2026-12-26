@@ -85,7 +85,11 @@ jatos_write_raw <- function(metadata, path, name_by = "study_result_id", overwri
 raw_file_names <- function(rows, name_by, call = rlang::caller_env()) {
   values <- rows[[name_by]]
   if (is.list(values)) {
-    cli::cli_abort("{.arg name_by} must name an atomic column, not the list column {.field {name_by}}.", call = call, class = "jatosr_bad_argument")
+    cli::cli_abort(
+      "{.arg name_by} must name an atomic column, not the list column {.field {name_by}}.",
+      call = call,
+      class = "jatosr_bad_argument"
+    )
   }
   missing <- which(is.na(values))
   if (length(missing) > 0) {
@@ -93,7 +97,10 @@ raw_file_names <- function(rows, name_by, call = rlang::caller_env()) {
     cli::cli_abort(
       c(
         "{.field {name_by}} is {.code NA} for {length(missing)} row{?s} with a file.",
-        "i" = "{cli::qty(length(ids))}Component result id{?s}: {ids}. Drop {cli::qty(length(ids))}{?that row/those rows} or choose another {.arg name_by}."
+        "i" = paste0(
+          "{cli::qty(length(ids))}Component result id{?s}: {ids}. Drop ",
+          "{cli::qty(length(ids))}{?that row/those rows} or choose another {.arg name_by}."
+        )
       ),
       call = call,
       class = "jatosr_bad_argument"
@@ -107,8 +114,14 @@ raw_file_names <- function(rows, name_by, call = rlang::caller_env()) {
     ids <- rows$component_result_id[unsafe]
     cli::cli_abort(
       c(
-        "{.field {name_by}} holds a slash, a backslash, {.code .} or {.code ..} in {length(unsafe)} row{?s} with a file, which would name a path outside {.arg path}.",
-        "i" = "{cli::qty(length(ids))}Component result id{?s}: {ids}. Clean {cli::qty(length(ids))}{?that value/those values} or choose another {.arg name_by}."
+        paste0(
+          "{.field {name_by}} holds a slash, a backslash, {.code .} or {.code ..} in ",
+          "{length(unsafe)} row{?s} with a file, which would name a path outside {.arg path}."
+        ),
+        "i" = paste0(
+          "{cli::qty(length(ids))}Component result id{?s}: {ids}. Clean ",
+          "{cli::qty(length(ids))}{?that value/those values} or choose another {.arg name_by}."
+        )
       ),
       call = call,
       class = "jatosr_bad_argument"
@@ -121,7 +134,10 @@ raw_file_names <- function(rows, name_by, call = rlang::caller_env()) {
     if (length(study_results) > 1) {
       cli::cli_abort(
         c(
-          "The name {.val {value}} ({.field {name_by}}) belongs to {length(study_results)} study results, so their files would collide.",
+          paste0(
+            "The name {.val {value}} ({.field {name_by}}) belongs to {length(study_results)} study ",
+            "results, so their files would collide."
+          ),
           "i" = "Study result ids: {study_results}. Name by another column, or drop the duplicate runs first."
         ),
         call = call,

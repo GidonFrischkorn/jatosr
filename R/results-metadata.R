@@ -84,7 +84,10 @@ result_ids_body <- function(study_id,
     cli::cli_abort(
       c(
         "Supply at least one id to select results by.",
-        "i" = "Use {.arg study_id}, {.arg batch_id}, {.arg component_id}, {.arg study_result_id}, {.arg component_result_id} or {.arg group_id}."
+        "i" = paste0(
+          "Use {.arg study_id}, {.arg batch_id}, {.arg component_id}, {.arg study_result_id}, ",
+          "{.arg component_result_id} or {.arg group_id}."
+        )
       ),
       call = call,
       class = "jatosr_bad_argument"
@@ -99,7 +102,10 @@ report_metadata <- function(meta, host) {
   n_component_results <- nrow(meta)
   n_unfinished <- sum(is.na(meta$component_state) | meta$component_state != "FINISHED")
   cli::cli_inform(c(
-    "i" = "{.url {host}}: {n_study_results} study result{?s}, {n_component_results} component result{?s} ({n_unfinished} not FINISHED)."
+    "i" = paste0(
+      "{.url {host}}: {n_study_results} study result{?s}, {n_component_results} component ",
+      "result{?s} ({n_unfinished} not FINISHED)."
+    )
   ))
 }
 
@@ -162,8 +168,15 @@ metadata_studies <- function(metadata, call = rlang::caller_env()) {
   if (is.data.frame(metadata)) {
     cli::cli_abort(
       c(
-        "{.arg metadata} must be a parsed {.code /results/metadata} answer or the path of a metadata.json file, not a data frame.",
-        "i" = "The flat tibble is what {.fn jatos_flatten_metadata} returns: the one from {.fn jatos_results_metadata} or {.fn jatos_read_metadata} needs no flattening, and every other metadata function takes it as it is."
+        paste0(
+          "{.arg metadata} must be a parsed {.code /results/metadata} answer or the path of a ",
+          "metadata.json file, not a data frame."
+        ),
+        "i" = paste0(
+          "The flat tibble is what {.fn jatos_flatten_metadata} returns: the one from {.fn ",
+          "jatos_results_metadata} or {.fn jatos_read_metadata} needs no flattening, and every ",
+          "other metadata function takes it as it is."
+        )
       ),
       call = call,
       class = "jatosr_bad_metadata"
@@ -190,8 +203,10 @@ metadata_rows <- function(studies) {
       purrr::map(sr$componentResults %||% list(), function(cr) {
         list(study = study, sr = sr, cr = cr)
       })
-    }) |> unlist(recursive = FALSE)
-  }) |> unlist(recursive = FALSE)
+    }) |>
+      unlist(recursive = FALSE)
+  }) |>
+    unlist(recursive = FALSE)
   rows %||% list()
 }
 
