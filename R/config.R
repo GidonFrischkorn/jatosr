@@ -171,10 +171,12 @@ config_host <- function(profile) {
 # (a hand-edited entry is the user's, not this package's to delete), and
 # replace every spelling of the profile they write with the lower-case one.
 config_set_host <- function(profile, host) {
-  profiles <- config_read_raw()
-  profiles <- profiles[tolower(names(profiles)) != tolower(profile)]
-  profiles[[tolower(profile)]] <- list(host = host)
-  config_write(profiles)
+  with_config_lock({
+    profiles <- config_read_raw()
+    profiles <- profiles[tolower(names(profiles)) != tolower(profile)]
+    profiles[[tolower(profile)]] <- list(host = host)
+    config_write(profiles)
+  })
 }
 
 # Put one profile's entry back as `before` had it, and leave every other
@@ -182,23 +184,98 @@ config_set_host <- function(profile, host) {
 # `before` was read. A file that did not exist before and now holds nothing
 # else is removed again.
 config_restore_profile <- function(profile, before, existed) {
-  now <- config_read_raw()
-  others <- now[tolower(names(now)) != tolower(profile)]
-  own <- before[tolower(names(before)) == tolower(profile)]
-  if (!existed && length(others) == 0 && length(own) == 0) {
-    unlink(config_path())
-    return(invisible(NULL))
-  }
-  config_write(c(others, own))
+  with_config_lock({
+    now <- config_read_raw()
+    others <- now[tolower(names(now)) != tolower(profile)]
+    own <- before[tolower(names(before)) == tolower(profile)]
+    if (!existed && length(others) == 0 && length(own) == 0) {
+      unlink(config_path())
+      return(invisible(NULL))
+    }
+    config_write(c(others, own))
+  })
 }
 
 # TRUE when the profile was there to remove.
 config_drop_profile <- function(profile) {
-  profiles <- config_read_raw()
-  hit <- tolower(names(profiles)) == tolower(profile)
-  if (!any(hit)) {
+  if (!file.exists(config_path())) {
     return(FALSE)
   }
-  config_write(profiles[!hit])
-  TRUE
+  with_config_lock({
+    profiles <- config_read_raw()
+    hit <- tolower(names(profiles)) == tolower(profile)
+    if (!any(hit)) {
+      return(FALSE)
+    }
+    config_write(profiles[!hit])
+    TRUE
+  })
+}
+
+# --- the lock ------------------------------------------------------------------
+#
+# Every writer reads the file, changes one profile and writes the whole file
+# back, so two sessions doing that at once lose one of the two changes (the
+# second reads before the first has written). The write itself is atomic
+# (temporary file and rename); the read-modify-write around it is what this
+# serialises, with a lock directory next to the file: dir.create() either
+# creates the directory or fails because it exists, in one step, on every
+# platform R runs on, and needs no package.
+#
+# A session that dies inside the critical section leaves the directory
+# behind, so a lock older than `stale` seconds is taken to be abandoned and
+# is removed. The critical section is one small file, milliseconds long, so
+# nothing legitimate holds it that long. Two waiters breaking the same stale
+# lock at the same moment can still both enter; that needs a crashed holder
+# and a collision within one polling interval, and costs what the lock
+# prevents in the first place: one lost update.
+
+config_lock_settings <- function() {
+  list(timeout = 20, stale = 10, interval = 0.05)
+}
+
+config_lock_path <- function() {
+  paste0(config_path(), ".lock")
+}
+
+with_config_lock <- function(expr, call = rlang::caller_env()) {
+  lock <- acquire_config_lock(call = call)
+  on.exit(unlink(lock, recursive = TRUE), add = TRUE)
+  expr
+}
+
+acquire_config_lock <- function(call = rlang::caller_env()) {
+  path <- config_path()
+  dir <- dirname(path)
+  if (!dir.exists(dir)) {
+    dir.create(dir, showWarnings = FALSE, recursive = TRUE)
+  }
+  if (!dir.exists(dir)) {
+    abort_config_write(path, "The directory could not be created.", call = call)
+  }
+  lock <- config_lock_path()
+  settings <- config_lock_settings()
+  deadline <- Sys.time() + settings$timeout
+  repeat {
+    if (suppressWarnings(dir.create(lock, showWarnings = FALSE))) {
+      return(lock)
+    }
+    if (!dir.exists(lock)) {
+      # not held by anyone, and still not creatable: the directory is not writable
+      abort_config_write(path, "The lock could not be created.", call = call)
+    }
+    age <- as.numeric(difftime(Sys.time(), file.mtime(lock), units = "secs"))
+    if (isTRUE(age > settings$stale)) {
+      unlink(lock, recursive = TRUE)
+      next
+    }
+    if (Sys.time() > deadline) {
+      abort_config_write(
+        path,
+        "Another R session is writing it and did not finish in time.",
+        call = call
+      )
+    }
+    Sys.sleep(settings$interval)
+  }
 }

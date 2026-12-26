@@ -220,3 +220,83 @@ test_that("a failed write does not disturb the file that was there", {
   expect_equal(config_profiles(), "default")
   expect_equal(list.files(dir), "profiles.json")
 })
+
+# --- the lock around the read-modify-write ------------------------------------
+
+test_that("a writer waits for the lock and gives up with a classed error", {
+  dir <- local_config_sandbox()
+  local_mocked_bindings(config_lock_settings = function() {
+    list(timeout = 0.3, stale = 60, interval = 0.02)
+  })
+  lock <- file.path(dir, "profiles.json.lock")
+  # another session holds it
+  expect_true(dir.create(lock))
+
+  err <- expect_error(config_set_host("default", fake_host), class = "jatosr_config_write_failed")
+  expect_match(conditionMessage(err), "Another R session")
+  expect_no_token(conditionMessage(err))
+  expect_false(file.exists(config_path()))
+  # the lock belongs to the other session and is left alone
+  expect_true(dir.exists(lock))
+
+  unlink(lock, recursive = TRUE)
+  config_set_host("default", fake_host)
+  expect_equal(config_host("default"), fake_host)
+  # released again after a write
+  expect_false(dir.exists(lock))
+})
+
+test_that("a stale lock is broken, and the lock is released when the write fails", {
+  dir <- local_config_sandbox()
+  local_mocked_bindings(config_lock_settings = function() {
+    list(timeout = 2, stale = 1, interval = 0.02)
+  })
+  lock <- file.path(dir, "profiles.json.lock")
+  dir.create(lock)
+  Sys.setFileTime(lock, Sys.time() - 120)
+
+  config_set_host("default", fake_host)
+  expect_equal(config_host("default"), fake_host)
+  expect_false(dir.exists(lock))
+
+  # a failing write inside the critical section still releases the lock
+  local_mocked_bindings(config_write = function(...) stop("disk full"))
+  expect_error(config_set_host("other", fake_host), "disk full")
+  expect_false(dir.exists(lock))
+})
+
+test_that("the other writer's profile survives a write that interleaves with it", {
+  # The lost update, made deterministic. Writer A reads the file; before it
+  # writes, writer B (a forked R process, as another session would be)
+  # stores another profile. Without a lock B finishes inside A's window and
+  # A then writes its stale copy over it; with one, B is held back until A
+  # is done and both profiles are in the file.
+  skip_on_os("windows")
+  skip_if_not_installed("parallel")
+  dir <- local_config_sandbox()
+  marker <- file.path(dir, "b-done")
+  real_read <- config_read_raw
+  fired <- FALSE
+  job <- NULL
+  local_mocked_bindings(
+    config_read_raw = function() {
+      profiles <- real_read()
+      if (!fired) {
+        fired <<- TRUE
+        job <<- parallel::mcparallel({
+          config_set_host("profile_b", "https://b.example.org")
+          file.create(marker)
+        })
+        # give B every chance to complete inside A's window
+        deadline <- Sys.time() + 2
+        while (!file.exists(marker) && Sys.time() < deadline) Sys.sleep(0.02)
+      }
+      profiles
+    }
+  )
+
+  config_set_host("profile_a", "https://a.example.org")
+  parallel::mccollect(job, wait = TRUE, timeout = 30)
+
+  expect_setequal(config_profiles(), c("profile_a", "profile_b"))
+})
