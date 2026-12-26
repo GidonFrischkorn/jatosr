@@ -455,7 +455,7 @@ cat(readLines("data/study12_export.json"), sep = "\n")
 #>   "filters": {
 #>     "states": "FINISHED"
 #>   },
-#>   "cache": "/home/researcher/study12/JATOS_data",
+#>   "cache": "JATOS_data",
 #>   "counts": {
 #>     "on_server": {
 #>       "study_results": 4,
@@ -469,11 +469,15 @@ cat(readLines("data/study12_export.json"), sep = "\n")
 #>     }
 #>   },
 #>   "files": {
-#>     "trials": "data/study12.rds",
-#>     "metadata": "data/study12_metadata.rds"
+#>     "trials": "study12.rds",
+#>     "metadata": "study12_metadata.rds"
 #>   }
 #> }
 ```
+
+The paths in the record are relative to the folder of the record, so it carries no home directory into a deposit; a file outside that folder, such as a cache kept elsewhere, is recorded by its name alone.
+
+The cache, the trial tibble and every file the export writes hold participant identifiers when the study has them: the Prolific PID and session id in the `query_*` columns, the worker ids and any study codes. Treat them as personal data, and check what a deposit contains before sharing it.
 
 `metadata_file = FALSE` and `provenance = FALSE` switch the two sidecars off; `split = "component"` writes one trials file per component. Every target is checked before the first request, so a missing directory or a file in the way costs no download.
 
@@ -514,13 +518,13 @@ jatos_export_results(
 
 jsonlite::read_json("data/study12_export.json")$files
 #> $trials
-#> [1] "data/study12.rds"
+#> [1] "study12.rds"
 #>
 #> $metadata
-#> [1] "data/study12_metadata.rds"
+#> [1] "study12_metadata.rds"
 #>
 #> $study_archive
-#> [1] "data/study12_study.jzip"
+#> [1] "study12_study.jzip"
 ```
 
 When several studies are exported, or when only `batch_id` is given and the studies come from the metadata, each archive is named by its id, `<stem>_study_<id>.jzip`. The endpoint needs the user role; a token with the viewer role only can read results but not the archive.
@@ -554,7 +558,7 @@ jatos_export_results(
 
 jsonlite::read_json("data/study12_export.json")$files$results_archive
 #> $file
-#> [1] "data/study12_results.zip"
+#> [1] "study12_results.zip"
 #>
 #> $bytes
 #> [1] 2487

@@ -40,6 +40,13 @@
 #'   studies whose components have different columns.
 #' @param overwrite If `TRUE`, existing files are replaced.
 #'
+#' @section Participant identifiers:
+#' When the study has them, the cache, the trial tibble and every file written
+#' from it hold participant identifiers: the Prolific PID and session id in
+#' the `query_*` columns that [jatos_url_query()] adds, `worker_id`, and
+#' study codes. Treat the files as personal data, and check what a deposit
+#' contains before sharing it.
+#'
 #' @return The path(s) written, invisibly.
 #' @seealso [jatos_export_results()] for metadata, download, read and write
 #'   in one call.

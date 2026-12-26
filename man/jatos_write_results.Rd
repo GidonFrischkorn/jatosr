@@ -66,6 +66,15 @@ were serialised. Read such a cell back with \code{jsonlite::fromJSON()}, or
 read the trials with \code{flatten = TRUE} to get nested objects as columns
 before writing.
 }
+\section{Participant identifiers}{
+
+When the study has them, the cache, the trial tibble and every file written
+from it hold participant identifiers: the Prolific PID and session id in
+the \verb{query_*} columns that \code{\link[=jatos_url_query]{jatos_url_query()}} adds, \code{worker_id}, and
+study codes. Treat the files as personal data, and check what a deposit
+contains before sharing it.
+}
+
 \examples{
 cache <- system.file("extdata", "JATOS_data", package = "jatosr")
 trials <- jatos_read_results(jatos_read_metadata(cache))

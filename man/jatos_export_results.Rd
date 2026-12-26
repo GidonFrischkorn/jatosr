@@ -183,7 +183,10 @@ holds one row per study result from \code{\link[=jatos_study_results]{jatos_stud
 which is where exclusions, payments and the participant count of a
 methods section come from; it covers the same study results as the
 trials file. The provenance file (\verb{<stem>_export.json}) records host,
-ids, filters, package version, time and the counts of the export.
+ids, filters, package version, time and the counts of the export. The
+paths in it are relative to the directory of the provenance file, so that
+it carries no home directory into a deposit; a file outside that directory
+(a \code{cache} or \code{metadata_file} elsewhere) is recorded by its name alone.
 
 Run it again later and only new or grown results are downloaded; the
 files are then rewritten from the whole cache, which is why \code{overwrite}
@@ -197,6 +200,15 @@ server's answer did not contain, stops the export before anything is
 written, since the dataset would be incomplete; the files fetched so far
 stay in the cache for the next run.
 }
+\section{Participant identifiers}{
+
+When the study has them, the cache, the trial tibble and every file written
+from it hold participant identifiers: the Prolific PID and session id in
+the \verb{query_*} columns that \code{\link[=jatos_url_query]{jatos_url_query()}} adds, \code{worker_id}, and
+study codes. Treat the files as personal data, and check what a deposit
+contains before sharing it.
+}
+
 \examples{
 \dontrun{
 # needs a JATOS server and a stored API token

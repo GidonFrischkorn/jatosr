@@ -88,6 +88,15 @@ Files that participants uploaded during a run (drawings, recordings) are
 not part of the result data; \code{\link[=jatos_download_files]{jatos_download_files()}} fetches them with
 the same rule, file by file.
 }
+\section{Participant identifiers}{
+
+When the study has them, the cache this function fills, and every table and file built
+from it, hold participant identifiers: the Prolific PID and session id in
+the \verb{query_*} columns that \code{\link[=jatos_url_query]{jatos_url_query()}} adds, \code{worker_id}, and
+study codes. Treat the files as personal data, and check what a deposit
+contains before sharing it.
+}
+
 \examples{
 \dontrun{
 # needs a JATOS server and a stored API token

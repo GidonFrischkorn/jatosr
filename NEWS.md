@@ -70,6 +70,10 @@ smartr package by Chenyu Li.
   `split`, `coerce` and `on_error` are passed to `jatos_read_results()`, so a
   column whose type differs between files or a file that cannot be read need
   not stop the export.
+* The provenance record of `jatos_export_results()` names files relative to
+  its own folder (a file outside it by name alone), so it no longer carries
+  the home directory into a data deposit. The help pages and the vignette now
+  say that the cache and every export hold participant identifiers.
 * `jatos_export_study()` and `jatos_export_archive()` download the study
   archive and the full results archive for a data deposit.
 * `jatos_create_study_codes()`, `jatos_study_code()`,

@@ -37,7 +37,10 @@
 #' which is where exclusions, payments and the participant count of a
 #' methods section come from; it covers the same study results as the
 #' trials file. The provenance file (`<stem>_export.json`) records host,
-#' ids, filters, package version, time and the counts of the export.
+#' ids, filters, package version, time and the counts of the export. The
+#' paths in it are relative to the directory of the provenance file, so that
+#' it carries no home directory into a deposit; a file outside that directory
+#' (a `cache` or `metadata_file` elsewhere) is recorded by its name alone.
 #'
 #' Run it again later and only new or grown results are downloaded; the
 #' files are then rewritten from the whole cache, which is why `overwrite`
@@ -106,6 +109,13 @@
 #'   written. The download keeps its own guard for local files larger than
 #'   the server's copy.
 #' @param conn A [jatos_connection()]; not used with `download = FALSE`.
+#'
+#' @section Participant identifiers:
+#' When the study has them, the cache, the trial tibble and every file written
+#' from it hold participant identifiers: the Prolific PID and session id in
+#' the `query_*` columns that [jatos_url_query()] adds, `worker_id`, and
+#' study codes. Treat the files as personal data, and check what a deposit
+#' contains before sharing it.
 #'
 #' @return The trials tibble, invisibly (with `split = "component"` a named
 #'   list of tibbles); a message reports the row count and the paths
@@ -403,7 +413,9 @@ cache_metadata_record <- function(cache) {
   files <- list_metadata_files(cache)
   purrr::map(files, function(f) {
     list(
-      file = normalizePath(f, mustWork = FALSE),
+      # relative to the cache, which tells the batches apart without the
+      # directory the cache lives in
+      file = record_path(f, cache),
       modified = format_utc(file.mtime(f))
     )
   })
@@ -471,6 +483,12 @@ check_download_complete <- function(status, cache, call = rlang::caller_env()) {
 write_provenance <- function(path, conn, study_id, batch_id, filters,
                              fields, cache, started, source, exported, paths,
                              metadata_path, archive_paths = NULL, results_archive = NULL) {
+  # paths are relative to the directory of the record itself
+  base <- dirname(path)
+  if (!is.null(results_archive)) {
+    results_archive <- archive_record(results_archive)
+    results_archive$file <- record_path(results_archive$file, base)
+  }
   record <- list(
     package = "jatosr",
     version = as.character(utils::packageVersion("jatosr")),
@@ -482,11 +500,12 @@ write_provenance <- function(path, conn, study_id, batch_id, filters,
     batch_id = batch_id,
     filters = filters,
     fields = fields,
-    cache = normalizePath(cache, mustWork = FALSE),
+    cache = record_path(cache, base),
     counts = c(source, list(exported = exported)),
     files = list(
-      trials = paths, metadata = metadata_path, study_archive = archive_paths,
-      results_archive = if (!is.null(results_archive)) archive_record(results_archive)
+      trials = record_path(paths, base), metadata = record_path(metadata_path, base),
+      study_archive = record_path(archive_paths, base),
+      results_archive = results_archive
     )
   )
   record$filters <- drop_null(record$filters)
@@ -494,6 +513,24 @@ write_provenance <- function(path, conn, study_id, batch_id, filters,
   record <- drop_null(record)
   jsonlite::write_json(record, path, auto_unbox = TRUE, pretty = TRUE, null = "null", digits = NA)
   invisible(path)
+}
+
+# A path as the provenance record writes it: relative to `base` when it lies
+# inside it, the file name alone when it does not, so that the record never
+# carries the user's home directory into a data deposit. Vectorised; NULL
+# stays NULL.
+record_path <- function(path, base) {
+  if (is.null(path)) {
+    return(NULL)
+  }
+  p <- normalizePath(path, winslash = "/", mustWork = FALSE)
+  b <- sub("/+$", "", normalizePath(base, winslash = "/", mustWork = FALSE))
+  prefix <- paste0(b, "/")
+  inside <- startsWith(p, prefix)
+  out <- basename(p)
+  out[inside] <- substring(p[inside], nchar(prefix) + 1L)
+  out[p == b] <- "."
+  out
 }
 
 # A time as ISO 8601 in UTC for the provenance record; NULL stays NULL.
