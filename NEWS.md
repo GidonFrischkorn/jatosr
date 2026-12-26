@@ -19,6 +19,26 @@ smartr package by Chenyu Li.
   serialised, cached by knitr or stored by targets without writing a secret to
   disk, and no print, message or error can show one. This relies on `httr2`
   1.2.0 or later, which no longer serialises a redacted header.
+* `jatos_forget_credentials()` drops what the session remembers about a
+  profile (or all of them): the cached token, the remembered token expiry and
+  the record of warnings already shown. A token rotated outside R no longer
+  needs a restart; the 401 hint points to it. The credential store, the
+  profile configuration and environment variables are not touched.
+* The session token cache is keyed by profile and host, and a token from the
+  credential store that is about to go to a host other than the one recorded
+  for its profile (through `JATOS_HOST` or `host =`) warns once per profile
+  and host.
+* Two R sessions writing `profiles.json` at the same time no longer lose one
+  of the two changes: the read-modify-write takes a lock, a stale one is
+  broken, and a writer that cannot get it gives up with an error.
+* The project `.Renviron` named by `jatos_credentials_sitrep()` and
+  `jatos_remove_credentials()` is looked up in the directory R was started in
+  rather than the current working directory.
+* A host with a username or password (`https://user:pw@host`) is refused with
+  class `jatosr_bad_argument`, and never printed. The plain-`http://` warning
+  compares the parsed hostname, so `http://localhost.example.org` warns and
+  `http://[::1]` does not. Error text from a server is scrubbed of
+  `Bearer ...` values and of the `jap_` prefix in any case.
 * `jatos_credentials_sitrep()` reports which of the three places each profile's
   host and token would be taken from, without printing a token, and names an
   `.Renviron` file whose variables take precedence over the credential store.
