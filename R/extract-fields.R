@@ -23,7 +23,10 @@
 #' regular expression read a file differently from the parser (an escaped
 #' key, an unusual encoding) and is a warning naming the files; a message
 #' reports the tally. A file the parser refuses gets status `unparseable`,
-#' which means exactly that [jatos_read_results()] would stop on it.
+#' which means exactly that [jatos_read_results()] would stop on it. A file
+#' in the incremental chunk format (one `{"_chunk", "rows_from", "rows_to",
+#' "rows"}` object per line), which jatosr cannot read yet, is not scanned
+#' at all: its value is `NA` and its status `chunked`, for every field.
 #'
 #' A field whose name is already a column of `metadata` (`batch_id`,
 #' `worker_id`, `file`, ...) is refused before any file is read, since the
@@ -36,8 +39,8 @@
 #' @param metadata A metadata tibble with the local file column (from
 #'   [jatos_download_results()] or [jatos_read_metadata()]).
 #' @param fields Character vector of key names to extract.
-#' @param warn If `FALSE`, the closing warnings (`conflict` and `unparseable`
-#'   files, disagreements with the parser) are not raised; the status
+#' @param warn If `FALSE`, the closing warnings (`conflict`, `unparseable`
+#'   and `chunked` files, disagreements with the parser) are not raised; the status
 #'   columns still say it all. Files without the key (`absent`) are reported
 #'   in a message either way, since a key that only some components carry
 #'   is not a fault.
@@ -50,7 +53,8 @@
 #'   otherwise; JSON `null` is `NA`. The status is `unique` (all occurrences
 #'   agree), `absent` (no occurrence), `conflict` (occurrences disagree, or an
 #'   occurrence holds an array or object), or `unparseable` (the file has no
-#'   unique value and the parser could not read it). Rows without a local
+#'   unique value and the parser could not read it), or `chunked` (the file
+#'   is in the incremental chunk format and was not scanned). Rows without a local
 #'   file get `NA` in both columns.
 #' @seealso [jatos_study_results()], which carries the value columns to the
 #'   study-result level and flags component results that disagree.
@@ -73,19 +77,26 @@ jatos_extract_fields <- function(metadata,
   files <- metadata[[file_col]]
   readable <- !is.na(files) & file.exists(files)
   idx <- which(readable)
+  chunked <- logical(length(files))
 
   # First pass, one file at a time: the occurrences of every field.
   occurrences <- purrr::map(rlang::set_names(fields), function(field) vector("list", length(files)))
   for (i in idx) {
     text <- read_text_file(files[[i]])
     if (is_chunked_text(text)) {
-      abort_chunked_result(files[[i]])
+      chunked[[i]] <- TRUE
+      next
     }
     for (field in fields) {
       occurrences[[field]][[i]] <- extract_field_occurrences(text, field)
     }
   }
   extracted <- purrr::map(occurrences, summarise_occurrences)
+  # a file in the incremental chunk format is never scanned: no value from
+  # inside a chunk, no value at all
+  for (field in fields) {
+    extracted[[field]]$status[chunked] <- "chunked"
+  }
 
   # Second pass over exactly the files that need it: the conflict files of
   # every field, and its absent files when some file yielded a value (a key
@@ -422,7 +433,7 @@ same_value <- function(a, b) {
   identical(as.character(a), as.character(b))
 }
 
-# Closing report per field: conflict and unparseable files are a warning
+# Closing report per field: conflict, unparseable and chunked files are a warning
 # (when `warn`), absent files a message.
 report_field_status <- function(extracted, ids, warn) {
   for (field in names(extracted)) {
@@ -434,7 +445,7 @@ report_field_status <- function(extracted, ids, warn) {
         "i" = "{n_absent} file{?s} without {.field {field}} (status {.code absent})."
       ))
     }
-    bad <- !is.na(status) & status %in% c("conflict", "unparseable")
+    bad <- !is.na(status) & status %in% c("conflict", "unparseable", "chunked")
     if (!any(bad) || !warn) {
       next
     }

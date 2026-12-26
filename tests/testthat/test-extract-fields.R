@@ -332,11 +332,26 @@ test_that("jatos_study_results reacts to an extracted field and ignores its stat
   expect_false("status" %in% names(sr))
 })
 
-test_that("a file in the incremental chunk format is refused by the extractor too", {
+test_that("a file in the incremental chunk format gets status chunked and no value", {
   meta <- meta_with_files(list(
-    "7001" = '[{"participant_id":"P1"}]',
-    "7003" = '{"_chunk":0,"rows_from":0,"rows_to":1,"rows":[{"participant_id":"P2"}]}'
+    "7001" = '[{"participant_id":"P1","age":30}]',
+    "7003" = '{"_chunk":0,"rows_from":0,"rows_to":1,"rows":[{"participant_id":"P2","age":41}]}',
+    "7006" = '[{"participant_id":"P3","age":25}]'
   ))
-  err <- expect_error(suppressMessages(jatos_extract_fields(meta, "participant_id")), class = "jatosr_chunked_result")
-  expect_match(conditionMessage(err), "comp-result_7003")
+  w <- capture_warnings(
+    suppressMessages(out <- jatos_extract_fields(meta, c("participant_id", "age")))
+  )
+  expect_length(w, 2)
+  expect_match(w, "1 chunked")
+  chunk <- which(out$component_result_id == 7003L)
+  others <- which(out$component_result_id %in% c(7001L, 7006L))
+  for (field in c("participant_id", "age")) {
+    expect_equal(out[[paste0(field, "_status")]][chunk], "chunked")
+    expect_true(is.na(out[[field]][chunk]))
+  }
+  expect_equal(out$participant_id[others], c("P1", "P3"))
+  expect_equal(out$age[others], c(30, 25))
+  expect_equal(out$participant_id_status[others], c("unique", "unique"))
+  # warn = FALSE keeps the status and drops the warning
+  expect_no_warning(suppressMessages(jatos_extract_fields(meta, "age", warn = FALSE)))
 })
