@@ -271,6 +271,7 @@ test_that("the other writer's profile survives a write that interleaves with it"
   # stores another profile. Without a lock B finishes inside A's window and
   # A then writes its stale copy over it; with one, B is held back until A
   # is done and both profiles are in the file.
+  skip_on_cran()
   skip_on_os("windows")
   skip_if_not_installed("parallel")
   dir <- local_config_sandbox()
@@ -299,4 +300,89 @@ test_that("the other writer's profile survives a write that interleaves with it"
   parallel::mccollect(job, wait = TRUE, timeout = 30)
 
   expect_setequal(config_profiles(), c("profile_a", "profile_b"))
+})
+
+test_that("a lock released between the failed attempt and the check is retried, not an error", {
+  dir <- local_config_sandbox()
+  local_mocked_bindings(config_lock_settings = function() {
+    list(timeout = 2, stale = 60, interval = 0.01)
+  })
+  lock <- file.path(dir, "profiles.json.lock")
+  dir.create(lock)
+  released <- FALSE
+  # the holder lets go right when the waiter looks at its lock; base functions
+  # cannot be mocked as bindings, so the waiter gets its own enclosure
+  env <- new.env(parent = environment(acquire_config_lock))
+  env$dir.exists <- function(paths) {
+    if (!released && identical(paths, lock)) {
+      released <<- TRUE
+      unlink(lock, recursive = TRUE)
+    }
+    base::dir.exists(paths)
+  }
+  waiter <- acquire_config_lock
+  environment(waiter) <- env
+  local_mocked_bindings(acquire_config_lock = waiter)
+
+  config_set_host("default", fake_host)
+
+  expect_true(released)
+  expect_equal(config_host("default"), fake_host)
+})
+
+test_that("a stale lock that cannot be removed is waited out until the deadline", {
+  # Before: the loop skipped both the sleep and the deadline when the removal
+  # failed, and never ended. unlink() is mocked to fail so that no file mode
+  # is involved.
+  dir <- local_config_sandbox()
+  local_mocked_bindings(config_lock_settings = function() {
+    list(timeout = 0.3, stale = 0.05, interval = 0.02)
+  })
+  lock <- file.path(dir, "profiles.json.lock")
+  dir.create(lock)
+  Sys.setFileTime(lock, Sys.time() - 120)
+  env <- new.env(parent = environment(acquire_config_lock))
+  env$unlink <- function(...) 1L
+  waiter <- acquire_config_lock
+  environment(waiter) <- env
+  local_mocked_bindings(acquire_config_lock = waiter)
+
+  started <- Sys.time()
+  expect_error(config_set_host("default", fake_host), class = "jatosr_config_write_failed")
+  expect_lt(as.numeric(difftime(Sys.time(), started, units = "secs")), 5)
+  expect_true(dir.exists(lock))
+})
+
+test_that("a lock that another session took over is not removed by the one that lost it", {
+  dir <- local_config_sandbox()
+  lock <- file.path(dir, "profiles.json.lock")
+  mine <- acquire_config_lock()
+  expect_true(dir.exists(lock))
+  # broken as stale and taken again by another session
+  unlink(lock, recursive = TRUE)
+  dir.create(lock)
+  writeLines("someone-else", file.path(lock, "owner"))
+
+  release_config_lock(mine)
+  expect_true(dir.exists(lock))
+
+  # its own lock is released
+  unlink(lock, recursive = TRUE)
+  mine <- acquire_config_lock()
+  release_config_lock(mine)
+  expect_false(dir.exists(lock))
+})
+
+test_that("an unwritable directory is refused at once, not waited out", {
+  skip_on_os("windows")
+  skip_if(identical(Sys.info()[["user"]], "root"))
+  dir <- local_config_sandbox()
+  local_mocked_bindings(config_lock_settings = function() {
+    list(timeout = 30, stale = 60, interval = 0.01)
+  })
+  Sys.chmod(dir, "0500")
+  withr::defer(Sys.chmod(dir, "0700"))
+  started <- Sys.time()
+  expect_error(config_set_host("default", fake_host), class = "jatosr_config_write_failed")
+  expect_lt(as.numeric(difftime(Sys.time(), started, units = "secs")), 5)
 })

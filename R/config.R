@@ -240,8 +240,27 @@ config_lock_path <- function() {
 
 with_config_lock <- function(expr, call = rlang::caller_env()) {
   lock <- acquire_config_lock(call = call)
-  on.exit(unlink(lock, recursive = TRUE), add = TRUE)
+  on.exit(release_config_lock(lock), add = TRUE)
   expr
+}
+
+# The lock directory holds a file naming its owner. A lock is removed only by
+# the session that wrote its own name there, so a lock that was broken as
+# stale, and taken again by another session meanwhile, is not deleted by the
+# one that lost it. (An owner file that cannot be read leaves the lock to
+# expire.)
+config_lock_owner <- function() {
+  rlang::hash(list(Sys.getpid(), as.numeric(Sys.time()), proc.time()[["elapsed"]], tempfile()))
+}
+
+release_config_lock <- function(lock) {
+  owner_file <- file.path(lock, "owner")
+  mine <- attr(lock, "owner")
+  held_by <- tryCatch(readLines(owner_file, n = 1, warn = FALSE), error = function(cnd) NA_character_)
+  if (length(held_by) == 1 && identical(held_by, mine)) {
+    unlink(lock, recursive = TRUE)
+  }
+  invisible(NULL)
 }
 
 acquire_config_lock <- function(call = rlang::caller_env()) {
@@ -258,23 +277,35 @@ acquire_config_lock <- function(call = rlang::caller_env()) {
   deadline <- Sys.time() + settings$timeout
   repeat {
     if (suppressWarnings(dir.create(lock, showWarnings = FALSE))) {
-      return(lock)
+      owner <- config_lock_owner()
+      tryCatch(writeLines(owner, file.path(lock, "owner")), error = function(cnd) NULL, warning = function(cnd) NULL)
+      return(structure(lock, owner = owner))
     }
-    if (!dir.exists(lock)) {
-      # not held by anyone, and still not creatable: the directory is not writable
-      abort_config_write(path, "The lock could not be created.", call = call)
-    }
-    age <- as.numeric(difftime(Sys.time(), file.mtime(lock), units = "secs"))
-    if (isTRUE(age > settings$stale)) {
-      unlink(lock, recursive = TRUE)
-      next
-    }
+    # The deadline comes first, so that nothing below can keep the loop going
+    # past it.
     if (Sys.time() > deadline) {
       abort_config_write(
         path,
         "Another R session is writing it and did not finish in time.",
         call = call
       )
+    }
+    if (!dir.exists(lock)) {
+      # The holder let go between our attempt and this check. That is not a
+      # failure: try again, unless the directory does not let anyone create it.
+      if (file.access(dir, 2) != 0) {
+        abort_config_write(path, "The lock could not be created: the directory is not writable.", call = call)
+      }
+    } else {
+      age <- as.numeric(difftime(Sys.time(), file.mtime(lock), units = "secs"))
+      if (isTRUE(age > settings$stale)) {
+        unlink(lock, recursive = TRUE)
+        # Only when it is really gone is there something to try at once; a
+        # stale lock that cannot be removed is waited out like any other.
+        if (!dir.exists(lock)) {
+          next
+        }
+      }
     }
     Sys.sleep(settings$interval)
   }
