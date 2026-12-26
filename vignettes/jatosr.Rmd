@@ -477,7 +477,7 @@ cat(readLines("data/study12_export.json"), sep = "\n")
 
 The paths in the record are relative to the folder of the record, so it carries no home directory into a deposit; a file outside that folder, such as a cache kept elsewhere, is recorded by its name alone.
 
-The cache, the trial tibble and every file the export writes hold participant identifiers when the study has them: the Prolific PID and session id in the `query_*` columns, the worker ids and any study codes. Treat them as personal data, and check what a deposit contains before sharing it.
+The cache, the trial tibble and every file the export writes hold participant identifiers when the study has them: the Prolific PID and session id in the `query_*` columns, the worker ids and any study codes. The provenance record lists the JATOS worker ids passed as `exclude_worker_id`, which are participant identifiers too. Treat them as personal data, and check what a deposit contains before sharing it.
 
 `metadata_file = FALSE` and `provenance = FALSE` switch the two sidecars off; `split = "component"` writes one trials file per component. Every target is checked before the first request, so a missing directory or a file in the way costs no download.
 

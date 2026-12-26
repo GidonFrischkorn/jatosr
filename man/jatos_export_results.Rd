@@ -206,7 +206,8 @@ When the study has them, the cache, the trial tibble and every file written
 from it hold participant identifiers: the Prolific PID and session id in
 the \verb{query_*} columns that \code{\link[=jatos_url_query]{jatos_url_query()}} adds, \code{worker_id}, and
 study codes. Treat the files as personal data, and check what a deposit
-contains before sharing it.
+contains before sharing it. The provenance record lists the JATOS worker
+ids passed as \code{exclude_worker_id}, which are participant identifiers too.
 }
 
 \examples{

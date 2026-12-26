@@ -115,7 +115,8 @@
 #' from it hold participant identifiers: the Prolific PID and session id in
 #' the `query_*` columns that [jatos_url_query()] adds, `worker_id`, and
 #' study codes. Treat the files as personal data, and check what a deposit
-#' contains before sharing it.
+#' contains before sharing it. The provenance record lists the JATOS worker
+#' ids passed as `exclude_worker_id`, which are participant identifiers too.
 #'
 #' @return The trials tibble, invisibly (with `split = "component"` a named
 #'   list of tibbles); a message reports the row count and the paths
