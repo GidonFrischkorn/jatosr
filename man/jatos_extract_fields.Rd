@@ -12,8 +12,8 @@ jatos_extract_fields(metadata, fields, warn = TRUE, file_col = "file")
 
 \item{fields}{Character vector of key names to extract.}
 
-\item{warn}{If \code{FALSE}, the closing warnings (\code{conflict} and \code{unparseable}
-files, disagreements with the parser) are not raised; the status
+\item{warn}{If \code{FALSE}, the closing warnings (\code{conflict}, \code{unparseable}
+and \code{chunked} files, disagreements with the parser) are not raised; the status
 columns still say it all. Files without the key (\code{absent}) are reported
 in a message either way, since a key that only some components carry
 is not a fault.}
@@ -28,7 +28,8 @@ number, logical when every value is \code{true} or \code{false}, character
 otherwise; JSON \code{null} is \code{NA}. The status is \code{unique} (all occurrences
 agree), \code{absent} (no occurrence), \code{conflict} (occurrences disagree, or an
 occurrence holds an array or object), or \code{unparseable} (the file has no
-unique value and the parser could not read it). Rows without a local
+unique value and the parser could not read it), or \code{chunked} (the file
+is in the incremental chunk format and was not scanned). Rows without a local
 file get \code{NA} in both columns.
 }
 \description{
@@ -56,7 +57,9 @@ is reported \code{absent} everywhere without parsing (read one file with
 regular expression read a file differently from the parser (an escaped
 key, an unusual encoding) and is a warning naming the files; a message
 reports the tally. A file the parser refuses gets status \code{unparseable},
-which means exactly that \code{\link[=jatos_read_results]{jatos_read_results()}} would stop on it.
+which means exactly that \code{\link[=jatos_read_results]{jatos_read_results()}} would stop on it. A file
+in the incremental chunk format (one \verb{\{"_chunk", "rows_from", "rows_to", "rows"\}} object per line), which jatosr cannot read yet, is not scanned
+at all: its value is \code{NA} and its status \code{chunked}, for every field.
 
 A field whose name is already a column of \code{metadata} (\code{batch_id},
 \code{worker_id}, \code{file}, ...) is refused before any file is read, since the

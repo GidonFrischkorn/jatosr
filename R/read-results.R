@@ -5,7 +5,10 @@
 #' values back to back, which is what repeated `jatos.appendResultData()`
 #' calls leave behind (arrays after arrays, or one object per call), is
 #' split into its top-level values first and read as one array. An empty
-#' file gives a tibble with no rows and no columns.
+#' file gives a tibble with no rows and no columns. A file in the incremental
+#' chunk format (one `{"_chunk", "rows_from", "rows_to", "rows"}` object per
+#' line) is refused with an error of class `jatosr_chunked_result`, since
+#' jatosr cannot rebuild its trials yet.
 #'
 #' @param file Path of the file.
 #' @param flatten If `TRUE`, nested objects become columns named
@@ -53,6 +56,9 @@ parse_json_text <- function(text, flatten, file) {
   tryCatch(
     parse_result_json(text, flatten = flatten),
     error = function(e) {
+      if (inherits(e, "jatosr_chunked_result")) {
+        abort_chunked_result(file)
+      }
       reason <- conditionMessage(e)
       cli::cli_abort(
         c("{.path {file}} is not valid JSON.", "x" = "{reason}"),
@@ -79,13 +85,63 @@ parse_result_json <- function(text, flatten = FALSE, simplify = TRUE) {
     if (!inherits(first, "error")) {
       return(first)
     }
+    stop_if_chunked(text)
     joined <- join_json_values(text)
     if (is.null(joined)) {
       stop(first)
     }
     return(parse(joined))
   }
+  stop_if_chunked(text)
   parse(join_json_values(text) %||% text)
+}
+
+# Some experiments write results in an incremental chunk format: one object
+# per line, {"_chunk": n, "rows_from": i, "rows_to": j, "rows": [...]}, a
+# retried chunk overlapping the one before it. jatosr cannot rebuild the
+# trials from it yet, and read as plain objects it would give a tibble of
+# chunk bookkeeping without a warning. Every top-level value is checked, not
+# only the first: a file may hold arrays and chunk lines mixed, and the
+# values after the first would be misread the same way. A clean array
+# (the fast path) has no top-level object, so it is never checked; the
+# fixed-string probe keeps every other text from being split twice.
+is_chunked_text <- function(text) {
+  if (!grepl("\"_chunk\"", text, fixed = TRUE, useBytes = TRUE)) {
+    return(FALSE)
+  }
+  values <- split_json_values(text)
+  any(vapply(values %||% list(), is_chunk_object, logical(1)))
+}
+
+is_chunk_object <- function(value) {
+  if (value[[1]] != as.raw(0x7b)) {
+    return(FALSE)
+  }
+  parsed <- tryCatch(
+    jsonlite::fromJSON(raw_as_utf8(value), simplifyVector = FALSE),
+    error = function(e) NULL
+  )
+  all(c("_chunk", "rows_from") %in% names(parsed))
+}
+
+stop_if_chunked <- function(text) {
+  if (is_chunked_text(text)) {
+    rlang::abort("incremental chunk format", class = "jatosr_chunked_result")
+  }
+  invisible(text)
+}
+
+# The message names the file and nothing from it: the rows are participant
+# data.
+abort_chunked_result <- function(file, call = rlang::caller_env()) {
+  cli::cli_abort(
+    c(
+      "{.path {file}} is in the incremental chunk format, which jatosr does not read yet.",
+      "i" = "Reading it as plain JSON would drop its trials; read it with a {.arg reader} of your own."
+    ),
+    class = "jatosr_chunked_result",
+    call = call
+  )
 }
 
 # The top-level values of a JSON text as one array text, or NULL when the
@@ -207,6 +263,9 @@ repair_json_names <- function(names) {
 #' trial already (the usual case for a `participant_id` set with
 #' `jsPsych.data.addProperties()`). Leave such a column out of
 #' `metadata_cols`; the trials carry it.
+#'
+#' A file in the incremental chunk format is an error of class
+#' `jatosr_chunked_result` (a skipped file with `on_error = "skip"`).
 #'
 #' Result files that are not jsPsych JSON arrays (PsychoJS csv, OSWeb or
 #' lab.js output) are read with a `reader` of your own, a function that
