@@ -129,6 +129,19 @@ test_that("the credential store is read when no variable is set", {
   expect_equal(reveal_secret(resolved$secret), fake_token)
 })
 
+test_that("token_cache_clear() drops every host of a profile", {
+  local_no_credentials()
+  token_cache_set("default", new_secret(fake_token), "keyring", host = "https://a.example")
+  token_cache_set("default", new_secret(fake_token), "keyring", host = "https://b.example")
+  token_cache_set("lab_admin", new_secret(fake_tokens[["admin"]]), "keyring", host = "https://a.example")
+
+  token_cache_clear("default")
+
+  expect_null(token_cache_get("default", host = "https://a.example"))
+  expect_null(token_cache_get("default", host = "https://b.example"))
+  expect_false(is.null(token_cache_get("lab_admin", host = "https://a.example")))
+})
+
 test_that("a store read is cached, so the next call does not repeat it", {
   # jatos_connection() is the default argument of most exported functions,
   # so without this there is one keychain read per API call.

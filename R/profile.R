@@ -154,6 +154,8 @@ list_profiles <- function(status) {
     }
     config[[name]]$host %||% NA_character_
   })
+  # a hand-edited file may hold user:password@host; it is never shown
+  hosts <- strip_userinfo(hosts)
   in_env <- purrr::map_lgl(profiles, env_token)
   in_store <- profiles %in% stored
   # Assigned, not ifelse()d: ifelse() on zero rows returns logical(0), and

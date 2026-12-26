@@ -80,7 +80,8 @@ jatos_host <- function(profile = default_profile(),
 # default argument of most exported functions, so it runs on nearly every
 # call, and store-before-cache would mean a keychain read per API call. The
 # price is a token rotated in the credential store mid-session; the 401 hint
-# in R/request.R says to restart R, and both setters clear the cache.
+# in R/request.R points to jatos_forget_credentials(), and both setters clear
+# the cache.
 #
 # The environment variable stays above both. It is the CI, container and HPC
 # path, where the platform injects the secret and there is no store at all.
@@ -89,13 +90,22 @@ jatos_host <- function(profile = default_profile(),
 # connection built from a cached credential store read should say "from the
 # credential store", which is the true answer and a stable one; "from the
 # cache" would make an implementation detail into the thing a user reads.
-token_cache_get <- function(profile) {
-  the$token_cache[[tolower(profile)]]
+#
+# Keyed by profile and by host: the cache is a list per profile holding one
+# entry per host, so a token read for one server is not handed to a
+# connection to another without the profile being looked at again. `host`
+# is the normalised host of the connection; NULL (the resolver called with
+# no host) is its own slot, "(none)".
+token_cache_get <- function(profile, host = NULL) {
+  the$token_cache[[tolower(profile)]][[host %||% "(none)"]]
 }
 
-token_cache_set <- function(profile, secret, source) {
+token_cache_set <- function(profile, secret, source, host = NULL) {
   entry <- list(secret = secret, source = source)
-  the$token_cache[[tolower(profile)]] <- entry
+  profile <- tolower(profile)
+  hosts <- the$token_cache[[profile]] %||% list()
+  hosts[[host %||% "(none)"]] <- entry
+  the$token_cache[[profile]] <- hosts
   invisible(entry)
 }
 
@@ -121,7 +131,7 @@ token_cache_set <- function(profile, secret, source) {
 conn_token_peek <- function(conn) {
   explicit <- the$conn_tokens[[conn$id]]
   from_env <- Sys.getenv(credential_var("TOKEN", conn$profile), unset = "")
-  cached <- token_cache_get(conn$profile)
+  cached <- token_cache_get(conn$profile, host = conn$host)
   pinned <- switch(conn$auth_from %||% "",
     argument = explicit,
     env = if (nzchar(from_env)) new_secret(from_env),
@@ -152,9 +162,10 @@ conn_token <- function(conn, call = rlang::caller_env()) {
   if (!is.null(peeked)) {
     return(peeked)
   }
-  resolve_token(conn$profile, prompt = FALSE, call = call)$secret
+  resolve_token(conn$profile, host = conn$host, prompt = FALSE, call = call)$secret
 }
 
+# Every host of the profile, or every profile.
 token_cache_clear <- function(profile = NULL) {
   if (is.null(profile)) {
     the$token_cache <- list()
@@ -169,6 +180,7 @@ token_cache_clear <- function(profile = NULL) {
 resolve_token <- function(profile = default_profile(),
                           token = NULL,
                           prompt = rlang::is_interactive(),
+                          host = NULL,
                           call = rlang::caller_env()) {
   profile <- tolower(profile)
 
@@ -188,7 +200,7 @@ resolve_token <- function(profile = default_profile(),
     return(list(secret = new_secret(from_env, call = call), source = "env"))
   }
 
-  cached <- token_cache_get(profile)
+  cached <- token_cache_get(profile, host = host)
   if (!is.null(cached)) {
     return(cached)
   }
@@ -197,7 +209,7 @@ resolve_token <- function(profile = default_profile(),
   entry <- if (status$usable) keyring_has(profile, status = status)
   if (!is.null(entry)) {
     secret <- keyring_token(entry, call = call)
-    return(token_cache_set(profile, secret, "keyring"))
+    return(token_cache_set(profile, secret, "keyring", host = host))
   }
 
   if (prompt && rlang::is_interactive()) {
@@ -205,7 +217,7 @@ resolve_token <- function(profile = default_profile(),
     check_string(entered, arg = "token", call = call)
     # warn_if_unusual_token() belongs to the callers, which all warn once on
     # whatever they resolved; warning here as well would double it.
-    return(token_cache_set(profile, new_secret(entered, call = call), "prompt"))
+    return(token_cache_set(profile, new_secret(entered, call = call), "prompt", host = host))
   }
 
   abort_no_token(profile, env_var, status, call = call)

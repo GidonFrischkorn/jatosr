@@ -34,7 +34,7 @@ test_that("the token a connection sends is the token its label names", {
   stored <- jatos_connection()
   expect_equal(stored$auth_from, "keyring")
   expect_equal(wire(stored), fake_tokens[["admin"]])
-  expect_equal(reveal_secret(token_cache_get("default")$secret), fake_tokens[["admin"]])
+  expect_equal(reveal_secret(token_cache_get("default", host = fake_host)$secret), fake_tokens[["admin"]])
 
   # env, set after the store's token was cached: the label says env, so the
   # wire token must be the variable's, not the cached one
@@ -137,6 +137,130 @@ test_that("normalise_host rejects non-URLs and warns on plain http", {
   expect_warning(normalise_host("http://x.example"), "unencrypted")
   expect_no_warning(normalise_host("http://localhost:9000"))
   expect_no_warning(normalise_host("http://127.0.0.1:9000"))
+})
+
+test_that("the plain-http warning compares the parsed hostname, not a prefix", {
+  # Hosts that merely start like a local one are remote hosts.
+  expect_warning(normalise_host("http://localhost.evil.example"), class = "rlang_warning")
+  expect_warning(normalise_host("http://127.0.0.1.evil.example"), "unencrypted")
+  expect_warning(normalise_host("http://localhost-lab.example:9000"), "unencrypted")
+  # the three local spellings, in any case, with a port or a path
+  expect_no_warning(normalise_host("http://LOCALHOST:9000"))
+  expect_no_warning(normalise_host("http://localhost/jatos"))
+  expect_no_warning(normalise_host("http://[::1]:9000"))
+  expect_no_warning(normalise_host("http://[::1]"))
+  # https is never warned about
+  expect_no_warning(normalise_host("https://localhost.evil.example"))
+})
+
+test_that("a host with a username or password is refused, and not echoed", {
+  hosts <- c(
+    "https://user:secretpw@jatos.example.org",
+    "https://user@jatos.example.org",
+    "http://localhost@evil.example",
+    "http://localhost:9000@evil.example"
+  )
+  for (host in hosts) {
+    err <- expect_error(normalise_host(host), class = "jatosr_bad_argument")
+    expect_false(grepl("secretpw", conditionMessage(err), fixed = TRUE))
+    expect_no_token(conditionMessage(err))
+  }
+  # a value that is not a URL but carries a password is not echoed either
+  err <- expect_error(normalise_host("user:secretpw@x.example"), class = "jatosr_bad_argument")
+  expect_false(grepl("secretpw", conditionMessage(err), fixed = TRUE))
+  # an @ after the authority is part of the path, not userinfo
+  expect_equal(normalise_host("https://x.example/a@b"), "https://x.example/a@b")
+})
+
+test_that("the setter and the connection refuse a host with userinfo", {
+  local_no_credentials()
+  expect_error(
+    jatos_set_credentials("https://user:secretpw@jatos.example.org", fake_token, check = FALSE),
+    class = "jatosr_bad_argument"
+  )
+  # nothing was stored
+  expect_equal(config_profiles(), character())
+  expect_equal(keyring_env_vars(), character())
+
+  # at connection time: an explicit host, the environment, a hand-edited file
+  withr::local_envvar(JATOS_TOKEN = fake_token)
+  err <- expect_error(
+    jatos_connection(host = "https://user:secretpw@jatos.example.org"),
+    class = "jatosr_bad_argument"
+  )
+  expect_false(grepl("secretpw", conditionMessage(err), fixed = TRUE))
+  withr::local_envvar(JATOS_HOST = "https://user:secretpw@jatos.example.org")
+  err <- expect_error(jatos_connection(), class = "jatosr_bad_argument")
+  expect_false(grepl("secretpw", conditionMessage(err), fixed = TRUE))
+  withr::local_envvar(JATOS_HOST = NA)
+  writeLines(
+    '{"version": 1, "profiles": {"default": {"host": "https://user:secretpw@jatos.example.org"}}}',
+    config_path()
+  )
+  err <- expect_error(jatos_connection(), class = "jatosr_bad_argument")
+  expect_false(grepl("secretpw", conditionMessage(err), fixed = TRUE))
+
+  # and the listings that read the same file do not print it
+  listed <- jatos_list_profiles()
+  expect_false(any(grepl("secretpw", listed$host, fixed = TRUE)))
+  out <- capture_messages(jatos_credentials_sitrep())
+  expect_false(any(grepl("secretpw", out, fixed = TRUE)))
+})
+
+test_that("a stored token sent to the host JATOS_HOST names warns once per profile and host", {
+  # The store holds no host, so the host recorded in profiles.json is the only
+  # thing to compare with; JATOS_HOST itself is what is being compared.
+  local_no_credentials()
+  local_fake_keyring(list(default = fake_token))
+  config_set_host("default", fake_host)
+  other <- "https://other-b.example.org"
+  withr::local_envvar(JATOS_HOST = other)
+
+  w <- capture_warnings(conn <- jatos_connection())
+  expect_length(w, 1)
+  expect_match(w, "not the host of profile")
+  expect_match(w, other, fixed = TRUE)
+  expect_match(w, fake_host, fixed = TRUE)
+  expect_no_token(w)
+  expect_equal(conn$host, other)
+  expect_equal(conn$auth_from, "keyring")
+  expect_no_warning(jatos_connection())
+  # another host is a warning of its own, and so is the cached read
+  withr::local_envvar(JATOS_HOST = "https://third.example")
+  expect_warning(jatos_connection(), "not the host of profile")
+
+  # the profile's own host: silent
+  withr::local_envvar(JATOS_HOST = fake_host)
+  expect_no_warning(jatos_connection())
+})
+
+test_that("an environment token to any host, and an explicit token, do not warn about the host", {
+  local_no_credentials()
+  config_set_host("default", fake_host)
+  withr::local_envvar(JATOS_HOST = "https://other-b.example.org", JATOS_TOKEN = fake_token)
+  expect_no_warning(jatos_connection())
+  withr::local_envvar(JATOS_TOKEN = NA)
+  expect_no_warning(jatos_connection(token = fake_tokens[["explicit"]]))
+})
+
+test_that("the session token cache is keyed by profile and host", {
+  wire <- function(conn) reveal_secret(conn_token(conn))
+  local_no_credentials()
+  local_fake_keyring(list(default = fake_token))
+  config_set_host("default", fake_host)
+  other <- "https://other-b.example.org"
+
+  a <- jatos_connection()
+  expect_false(is.null(token_cache_get("default", host = fake_host)))
+  expect_null(token_cache_get("default", host = other))
+
+  # the store changes behind the session's back; a connection to another
+  # host must not be served the entry cached for the first one
+  keyring_set("default", fake_tokens[["admin"]])
+  suppressWarnings(b <- jatos_connection(host = other))
+  expect_equal(wire(b), fake_tokens[["admin"]])
+  expect_equal(wire(a), fake_token)
+  expect_false(is.null(token_cache_get("default", host = other)))
 })
 
 test_that("tokens without the jap_ prefix produce a warning, once per token and session", {

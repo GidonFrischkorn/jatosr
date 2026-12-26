@@ -128,7 +128,7 @@ sitrep_table <- function(profile = NULL, status) {
     found <- renviron_files_defining(c(host_var, token_var))
     tibble::tibble(
       profile = name,
-      host = jatos_host(name, missing = "na"),
+      host = strip_userinfo(jatos_host(name, missing = "na")),
       host_from = if (from_env_host) "env" else if (in_config) "config" else "none",
       auth_from = if (from_env_token) "env" else if (in_store) "keyring" else "none",
       shadowed = from_env_token && in_store,
