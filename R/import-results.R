@@ -63,13 +63,19 @@ jatos_import_results <- function(zip, path, overwrite = FALSE) {
   parsed <- jsonlite::read_json(unpacked$paths[[root_metadata]], simplifyVector = FALSE)
   meta <- jatos_flatten_metadata(parsed)
   if (nrow(meta) == 0) {
-    cli::cli_abort("The {.path metadata.json} in {.path {zip}} lists no component result.", class = "jatosr_bad_metadata")
+    cli::cli_abort(
+      "The {.path metadata.json} in {.path {zip}} lists no component result.",
+      class = "jatosr_bad_metadata"
+    )
   }
   without_batch <- sum(is.na(meta$batch_id))
   if (without_batch > 0) {
     cli::cli_abort(c(
       "The {.path metadata.json} in {.path {zip}} lists {without_batch} component result{?s} without a batch id.",
-      "i" = "The cache is laid out by batch; a results zip from the JATOS GUI or {.fn jatos_export_archive} names one per study result."
+      "i" = paste0(
+        "The cache is laid out by batch; a results zip from the JATOS GUI or {.fn ",
+        "jatos_export_archive} names one per study result."
+      )
     ), class = "jatosr_bad_metadata")
   }
   batch_of <- unique(meta[, c("study_result_id", "batch_id")])
@@ -112,8 +118,17 @@ jatos_import_results <- function(zip, path, overwrite = FALSE) {
   n_data <- sum(is.na(entries$filename))
   n_uploads <- sum(!is.na(entries$filename))
   cli::cli_inform(c(
-    "v" = "Imported {cli::qty(length(batches))}batch{?es} {batches} into {.path {path}}: {nrow(out)} component result{?s} listed, {n_data} data file{?s} and {n_uploads} uploaded file{?s} written.",
-    if (n_unknown > 0) c("i" = "{n_unknown} entr{?y/ies} of the zip belong{?s/} to no study result in its {.path metadata.json} and {?was/were} left out.")
+    "v" = paste0(
+      "Imported {cli::qty(length(batches))}batch{?es} {batches} into {.path {path}}: ",
+      "{nrow(out)} component result{?s} listed, {n_data} data file{?s} and {n_uploads} ",
+      "uploaded file{?s} written."
+    ),
+    if (n_unknown > 0) {
+      c("i" = paste0(
+        "{n_unknown} entr{?y/ies} of the zip belong{?s/} to no study result in its ",
+        "{.path metadata.json} and {?was/were} left out."
+      ))
+    }
   ))
   invisible(out)
 }
@@ -126,7 +141,10 @@ find_root_metadata <- function(rel, zip, call = rlang::caller_env()) {
     cli::cli_abort(
       c(
         "{.path {zip}} holds no {.path metadata.json}.",
-        "i" = "A results zip from the JATOS GUI (\"Export Results\") or from {.fn jatos_export_archive} has one at its root."
+        "i" = paste0(
+          "A results zip from the JATOS GUI (\"Export Results\") or from {.fn ",
+          "jatos_export_archive} has one at its root."
+        )
       ),
       call = call,
       class = "jatosr_bad_metadata"
