@@ -25,7 +25,10 @@ into a tibble with one row per trial. A file that holds several JSON
 values back to back, which is what repeated \code{jatos.appendResultData()}
 calls leave behind (arrays after arrays, or one object per call), is
 split into its top-level values first and read as one array. An empty
-file gives a tibble with no rows and no columns.
+file gives a tibble with no rows and no columns. A file in the incremental
+chunk format (one \verb{\{"_chunk", "rows_from", "rows_to", "rows"\}} object per
+line) is refused with an error of class \code{jatosr_chunked_result}, since
+jatosr cannot rebuild its trials yet.
 }
 \examples{
 file <- system.file("extdata", "data.txt", package = "jatosr")

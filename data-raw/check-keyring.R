@@ -9,7 +9,7 @@
 #
 # With jatosr installed, from any R session:
 #
-#   source("https://raw.githubusercontent.com/GidonFrischkorn/jatosr/main/data-raw/check-keyring.R")
+#   source("https://raw.githubusercontent.com/GidonFrischkorn/jatosr/9cbf4df05230a539f670d928df3b593be877ad7f/data-raw/check-keyring.R")
 #
 # or, in a source checkout, `Rscript data-raw/check-keyring.R`, which loads
 # the checkout instead of the installed package.

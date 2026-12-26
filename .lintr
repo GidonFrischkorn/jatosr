@@ -1,0 +1,26 @@
+linters: linters_with_defaults(
+    # The code base wraps at 120 columns, not at lintr's default of 80:
+    # 369 of the lines in R/ run past 80, only 33 past 120, and the long
+    # ones are mostly cli message strings that read worse split.
+    line_length_linter = line_length_linter(120L),
+    # Without the package loaded, every internal helper defined in another
+    # file reads as an undefined global (511 findings); with devtools::load_all()
+    # that drops to 87, and in R/ the 56 left are all "assigned but may not be
+    # used" locals whose only use is inside a cli message ("{n}", "{reason}"),
+    # which lintr cannot see. A linter whose result depends on whether the
+    # package happens to be loaded, and whose remaining findings are false
+    # positives, is switched off. R CMD check does not cover the gap: it runs
+    # its usage check with suppressLocalUnused = TRUE.
+    object_usage_linter = NULL
+  )
+exclusions: list(
+    # Shared verbatim with rtprep, so that the two copies can be compared; it
+    # does not follow this package's line length.
+    "tests/testthat/test-cran-policy.R"
+  )
+exclude: c(
+    # A `cran-policy: allow` marker has to share the line it exempts, and with
+    # its reason that line rarely fits the line length: treat it like nolint.
+    "#[[:space:]]*(nolint|cran-policy:[[:space:]]*allow)"
+  )
+encoding: "UTF-8"
