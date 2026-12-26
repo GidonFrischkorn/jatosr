@@ -304,9 +304,20 @@ test_that("no condition raised on the credential paths carries a token", {
   collect(jatos_credentials_sitrep())
   collect(jatos_remove_credentials(confirm = FALSE))
   collect(jatos_connection("nope"))
+  # the host-mismatch warning, the refusal of a host with a password, and the
+  # messages of jatos_forget_credentials()
+  collect(jatos_set_credentials(fake_host, fake_tokens[["upper"]], profile = "mirror", check = FALSE))
+  collect(jatos_connection("mirror", host = "https://other.example"))
+  collect(jatos_connection("mirror", host = "https://user:secretpw@other.example"))
+  collect(jatos_set_credentials("https://user:secretpw@other.example", fake_token, check = FALSE))
+  collect(jatos_forget_credentials("mirror"))
+  collect(jatos_forget_credentials(all = TRUE))
 
   expect_gt(length(conditions), 0)
+  expect_true(any(grepl("not the host of profile", conditions)))
+  expect_true(any(grepl("Forgot", conditions)))
   expect_no_token(conditions)
+  expect_false(any(grepl("secretpw", conditions, fixed = TRUE)))
 })
 
 test_that("no token literal lives in the code, the documentation or the tests", {
