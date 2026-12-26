@@ -57,7 +57,10 @@ jatos_study_results <- function(metadata, participant = NULL) {
   if (length(key) == 1 && !key %in% c(study_cols, extra)) {
     cli::cli_abort(c(
       "{.arg participant} must name a study-result column or a column joined per study result, not {.field {key}}.",
-      "i" = "Columns such as {.field file} or {.field status} vary per component result and cannot identify a participant."
+      "i" = paste0(
+        "Columns such as {.field file} or {.field status} vary per component result and cannot ",
+        "identify a participant."
+      )
     ), class = "jatosr_bad_argument")
   }
 
@@ -71,7 +74,10 @@ jatos_study_results <- function(metadata, participant = NULL) {
       ids <- out$study_result_id[n_conflicts > 0]
       cli::cli_warn(c(
         "{sum(n_conflicts > 0)} study result{?s} ha{?s/ve} component results that disagree on {.field {cols}}.",
-        "i" = "{cli::qty(length(ids))}Study result id{?s}: {ids}. The value is {.code NA} there; see the {.field conflicts} column."
+        "i" = paste0(
+          "{cli::qty(length(ids))}Study result id{?s}: {ids}. The value is {.code NA} there; see ",
+          "the {.field conflicts} column."
+        )
       ))
     }
   }
@@ -86,7 +92,10 @@ add_n_runs <- function(out, key) {
   }
   values <- out[[key]]
   if (is.list(values)) {
-    cli::cli_abort("{.arg participant} must name an atomic column, not the list column {.field {key}}.", class = "jatosr_bad_argument")
+    cli::cli_abort(
+      "{.arg participant} must name an atomic column, not the list column {.field {key}}.",
+      class = "jatosr_bad_argument"
+    )
   }
   n_runs <- rep(NA_integer_, nrow(out))
   known <- !is.na(values)

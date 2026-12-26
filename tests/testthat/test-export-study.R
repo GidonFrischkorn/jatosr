@@ -134,7 +134,8 @@ test_that("jatos_export_results with archive_study writes the archive next to th
   expect_equal(readBin(archive, "raw", 2), charToRaw("PK"))
   expect_match(paste(msgs, collapse = "\n"), "study12_study.jzip")
   prov <- jsonlite::read_json(file.path(root, "study12_export.json"))
-  expect_equal(prov$files$study_archive, archive)
+  expect_equal(prov$files$study_archive, "study12_study.jzip")
+  expect_false(grepl(dirname(tempdir()), paste(readLines(file.path(root, "study12_export.json")), collapse = ""), fixed = TRUE))
   paths <- basename(request_paths(rec))
   expect_equal(paths, c("metadata", "data", "metadata", "data", "metadata", "12"))
 
@@ -155,7 +156,8 @@ test_that("jatos_export_results with archive_study writes the archive next to th
   expect_true(file.exists(file.path(root, "both_study_12.jzip")))
   expect_true(file.exists(file.path(root, "both_study_13.jzip")))
   prov <- jsonlite::read_json(file.path(root, "both_export.json"))
-  expect_equal(unlist(prov$files$study_archive), file.path(root, c("both_study_12.jzip", "both_study_13.jzip")))
+  expect_equal(unlist(prov$files$study_archive), c("both_study_12.jzip", "both_study_13.jzip"))
+  expect_false(grepl(dirname(tempdir()), paste(readLines(file.path(root, "both_export.json")), collapse = ""), fixed = TRUE))
   ids <- sub("^.*/studies/", "", request_paths(rec)[grepl("/studies/", request_paths(rec))])
   expect_equal(ids, c("12", "12", "13"))
 

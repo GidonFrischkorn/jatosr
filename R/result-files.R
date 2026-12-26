@@ -100,7 +100,10 @@ jatos_download_files <- function(metadata,
     n <- sum(unknown)
     labels <- file_labels(files)[unknown]
     cli::cli_warn(c(
-      "{n} file{?s} {?has/have} no size in the metadata and {?is/are} not fetched (status {.code empty}, or {.code shrunk} where a local copy exists).",
+      paste0(
+        "{n} file{?s} {?has/have} no size in the metadata and {?is/are} not fetched (status ",
+        "{.code empty}, or {.code shrunk} where a local copy exists)."
+      ),
       "i" = "{cli::qty(n)}File{?s}: {labels}. Fetch fresh metadata; a file the server cannot size is unusual."
     ))
   }

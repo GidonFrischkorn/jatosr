@@ -109,7 +109,9 @@ test_that("jatos_export_results(archive_results = TRUE) writes the archive with 
   expect_true(file.exists(archive))
   expect_match(paste(msgs, collapse = "\n"), "study12_results.zip")
   prov <- jsonlite::read_json(file.path(root, "study12_export.json"))
-  expect_equal(prov$files$results_archive$file, archive)
+  # relative to the record, with no directory of this machine in it
+  expect_equal(prov$files$results_archive$file, "study12_results.zip")
+  expect_false(grepl(dirname(tempdir()), paste(readLines(file.path(root, "study12_export.json")), collapse = ""), fixed = TRUE))
   expect_equal(prov$files$results_archive$bytes, file.size(archive))
   expect_equal(prov$files$results_archive$md5, unname(tools::md5sum(archive)))
   expect_equal(nchar(prov$files$results_archive$md5), 32)

@@ -89,6 +89,13 @@ smartr package by Chenyu Li.
   tibble with the run's metadata joined to every row, `jatos_read_json()` reads
   a single file, and a `reader` argument handles other formats such as PsychoJS
   csv.
+* A result file in the incremental chunk format (one `{"_chunk", "rows_from",
+  "rows_to", "rows"}` object per line) is refused with an error of class
+  `jatosr_chunked_result` by `jatos_read_json()`, `jatos_read_results()` and
+  `jatos_export_results()`, instead of being read as a table of chunk
+  bookkeeping; with `on_error = "skip"` the file is skipped.
+  `jatos_extract_fields()` gives such a file `NA` and the status `chunked`.
+  Reading the format is planned for a later release.
 * `jatos_extract_fields()` pulls scalar JSON fields (a participant code, a
   condition) out of the result files without parsing them in full.
 * `jatos_write_results()` saves the dataset as `.rds`, `.csv`, `.csv.gz`,
@@ -102,6 +109,10 @@ smartr package by Chenyu Li.
   `split`, `coerce` and `on_error` are passed to `jatos_read_results()`, so a
   column whose type differs between files or a file that cannot be read need
   not stop the export.
+* The provenance record of `jatos_export_results()` names files relative to
+  its own folder (a file outside it by name alone), so it no longer carries
+  the home directory into a data deposit. The help pages and the vignette now
+  say that the cache and every export hold participant identifiers.
 * `jatos_export_study()` and `jatos_export_archive()` download the study
   archive and the full results archive for a data deposit.
 * `jatos_create_study_codes()`, `jatos_study_code()`,

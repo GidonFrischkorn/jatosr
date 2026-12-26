@@ -57,6 +57,13 @@
 #'   of requests. `conn` is not needed.
 #' @param conn A [jatos_connection()].
 #'
+#' @section Participant identifiers:
+#' When the study has them, the cache this function fills, and every table and file built
+#' from it, hold participant identifiers: the Prolific PID and session id in
+#' the `query_*` columns that [jatos_url_query()] adds, `worker_id`, and
+#' study codes. Treat the files as personal data, and check what a deposit
+#' contains before sharing it.
+#'
 #' @return `metadata` with three columns added (replaced when present):
 #'   `file` (path of the local `data.txt`, `NA` when absent after the run),
 #'   `file_size` (its size in bytes, `NA` when absent) and `status` (one of
