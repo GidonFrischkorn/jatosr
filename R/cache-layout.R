@@ -107,7 +107,10 @@ check_cache_layout <- function(path, arg = "path", call = rlang::caller_env()) {
       rlang::set_names(found, rep("x", length(found))),
       "i" = "Nothing in this directory has been read or changed.",
       "i" = "The package reads and writes {.path batch_<id>/} folders only.",
-      "i" = "Download into a fresh directory with {.fn jatos_download_results}, or fetch a results zip with {.fn jatos_export_archive} and import it with {.fn jatos_import_results}."
+      "i" = paste0(
+        "Download into a fresh directory with {.fn jatos_download_results}, or fetch a results ",
+        "zip with {.fn jatos_export_archive} and import it with {.fn jatos_import_results}."
+      )
     ),
     call = call,
     class = "jatosr_cache_layout"

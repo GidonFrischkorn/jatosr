@@ -178,7 +178,10 @@ check_metadata <- function(x,
     cli::cli_abort(
       c(
         "{.arg {arg}} lacks the metadata column{?s} {.field {missing}}.",
-        "i" = "Metadata tibbles come from {.fn jatos_results_metadata}, {.fn jatos_read_metadata} or {.fn jatos_flatten_metadata}."
+        "i" = paste0(
+          "Metadata tibbles come from {.fn jatos_results_metadata}, {.fn jatos_read_metadata} or ",
+          "{.fn jatos_flatten_metadata}."
+        )
       ),
       call = call,
       class = "jatosr_bad_metadata"
@@ -193,7 +196,10 @@ check_metadata <- function(x,
       cli::cli_abort(
         c(
           "{.arg {arg}} has {.code NA} in {.field {col}} in {cli::qty(length(rows))}row{?s} {rows}.",
-          "i" = "Every study result, component result and batch id must be known; drop or fix {cli::qty(length(rows))}{?that row/those rows} first."
+          "i" = paste0(
+            "Every study result, component result and batch id must be known; drop or fix ",
+            "{cli::qty(length(rows))}{?that row/those rows} first."
+          )
         ),
         call = call,
         class = "jatosr_bad_metadata"

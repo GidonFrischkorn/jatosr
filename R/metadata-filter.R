@@ -75,8 +75,8 @@ jatos_filter_metadata <- function(metadata,
   report <- character()
   add <- function(drop, text) {
     n <- count_study_results(metadata, drop)
-    report <<- c(report, cli::format_inline(paste("{n}", text)))
-    keep <<- keep & !drop
+    report <<- c(report, cli::format_inline(paste("{n}", text))) # nolint: assignment_linter. closure accumulator
+    keep <<- keep & !drop # nolint: assignment_linter. closure accumulator
   }
   if (!is.null(states)) {
     add(keep & !(metadata$study_state %in% states), "by study state (kept {.val {states}})")
@@ -86,14 +86,23 @@ jatos_filter_metadata <- function(metadata,
   }
   if (!is.null(since)) {
     stamp <- format(since, "%Y-%m-%d %H:%M:%S", tz = tz)
-    add(keep & (is.na(metadata$study_start_time) | metadata$study_start_time < since), "that started before {stamp} {tz}")
+    add(
+      keep & (is.na(metadata$study_start_time) | metadata$study_start_time < since),
+      "that started before {stamp} {tz}"
+    )
   }
   if (!is.null(until)) {
     stamp <- format(until, "%Y-%m-%d %H:%M:%S", tz = tz)
-    add(keep & (is.na(metadata$study_start_time) | metadata$study_start_time >= until), "that started at or after {stamp} {tz}")
+    add(
+      keep & (is.na(metadata$study_start_time) | metadata$study_start_time >= until),
+      "that started at or after {stamp} {tz}"
+    )
   }
   if (!is.null(exclude_study_result_id)) {
-    add(keep & metadata$study_result_id %in% exclude_study_result_id, "by study result id ({length(exclude_study_result_id)} excluded)")
+    add(
+      keep & metadata$study_result_id %in% exclude_study_result_id,
+      "by study result id ({length(exclude_study_result_id)} excluded)"
+    )
   }
   if (!is.null(exclude_worker_id)) {
     add(keep & metadata$worker_id %in% exclude_worker_id, "by worker id ({length(exclude_worker_id)} excluded)")
