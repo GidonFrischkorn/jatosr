@@ -5,19 +5,20 @@ First submission of jatosr 0.1.0, an R client for the REST API of JATOS
 
 ## Test environments
 
-* local: macOS 27.2.1, R 4.6.1 (aarch64-apple-darwin23), 2026-12-26,
-  on `develop` at 18220d2.
+* local: macOS 27.2.1, R 4.6.1 (aarch64-apple-darwin23), 2026-12-27,
+  on `develop` at f66eebd.
   `devtools::check(remote = TRUE, manual = TRUE)`: 0 errors, 0 warnings,
   1 note (CRAN incoming feasibility: "New submission"); examples, tests
-  (2567 expectations pass, 0 fail, 1 skip: the parquet branch, arrow is not
-  installed) and vignettes run; the PDF and HTML manuals build.
+  (2812 expectations pass, 0 fail, 0 warnings, 1 skip: the parquet branch,
+  arrow is not installed) and vignettes run; the PDF and HTML manuals build.
   R 4.6.1 is no longer the release: R 4.6.2 (2026-10-29) is, R-oldrel is
   4.5.3 and R-devel is 4.7.0. TODO Gidon: re-run the local check on R 4.6.2
   before submission.
-* GitHub Actions (2026-09-15), notes treated as errors: macOS,
-  Windows and Ubuntu on R-release, Ubuntu on R-devel and R-oldrel-1 all
-  pass. Ubuntu on R 4.1, the declared minimum, passes with 1 note: arrow
-  (Suggests) needs R >= 4.2 and is not installed there, so its tests skip.
+* GitHub Actions (2026-12-26, `develop` at f66eebd), notes treated as
+  errors: macOS and Windows on R-release, Ubuntu on R-release (R 4.6.2),
+  R-devel (4.7.0) and R-oldrel-1 (4.5.3) all pass. Ubuntu on R 4.1.3, the
+  declared minimum, passes with 1 note: arrow (Suggests) needs R >= 4.2 and
+  is not installed there, so its tests skip.
 * win-builder R-devel, `devtools::check_win_devel()`: TODO Gidon, paste the
   result here.
 * win-builder R-release, `devtools::check_win_release()`: TODO Gidon, paste
@@ -59,7 +60,13 @@ the note the incoming check adds to every first submission.
   The only files the package writes at all, outside paths the user names,
   are the API token, into the credential store of the operating system, and
   the server's URL, into `tools::R_user_dir("jatosr", "config")` — both only
-  when the user calls `jatos_set_credentials()`.
+  when the user calls `jatos_set_credentials()` or
+  `jatos_remove_credentials()`. Writing the server's URL takes a lock, a
+  directory `profiles.json.lock` next to `profiles.json`, for the duration of
+  the write. Tracing the lock path while the tests ran showed it under the
+  temporary configuration directory every time; the examples and the
+  vignettes never take it (their calls that would are in `\dontrun{}` or
+  `eval = FALSE`).
 * The test suite asserts that no token reaches a print, message, error or
   saved file (including decompressed `rds` and `RData`); those tests run on
   CRAN. One further test greps the package sources for token-shaped
